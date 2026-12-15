@@ -1,0 +1,13 @@
+CREATE TABLE IF NOT EXISTS approval_sessions (
+    id BIGSERIAL PRIMARY KEY,
+    web_token VARCHAR(80) NOT NULL UNIQUE,
+    application_id VARCHAR(40) NOT NULL,
+    fae_nuit VARCHAR(20) NOT NULL,
+    biometric_verified BOOLEAN NOT NULL DEFAULT FALSE,
+    requested_decision VARCHAR(20),
+    otp_code VARCHAR(10),
+    otp_attempts INT NOT NULL DEFAULT 0,
+    final_status VARCHAR(40) NOT NULL DEFAULT 'AWAITING_FAE_WEB_APPROVAL',
+    expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

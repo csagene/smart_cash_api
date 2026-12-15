@@ -1,0 +1,51 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowedOrigins: "*"
+            allowedMethods:
+              - GET
+              - POST
+              - PUT
+              - PATCH
+              - DELETE
+              - OPTIONS
+            allowedHeaders: "*"
+      routes:
+        - id: identity-scvd-service
+          uri: ${IDENTITY_SERVICE_URL:http://localhost:8081}
+          predicates:
+            - Path=/api/v1/identity/**
+        - id: agent-service
+          uri: ${AGENT_SERVICE_URL:http://localhost:8082}
+          predicates:
+            - Path=/api/v1/agents/**
+        - id: credit-orchestrator-service
+          uri: ${CREDIT_SERVICE_URL:http://localhost:8083}
+          predicates:
+            - Path=/api/v1/simulations/**,/api/v1/credits/**
+        - id: web-approval-otp-service
+          uri: ${APPROVAL_SERVICE_URL:http://localhost:8084}
+          predicates:
+            - Path=/api/v1/web-approval/**
+        - id: disbursement-service
+          uri: ${DISBURSEMENT_SERVICE_URL:http://localhost:8085}
+          predicates:
+            - Path=/api/v1/disbursements/**
+        - id: audit-reporting-service
+          uri: ${AUDIT_SERVICE_URL:http://localhost:8086}
+          predicates:
+            - Path=/api/v1/audit/**
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,gateway

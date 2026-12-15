@@ -1,0 +1,17 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: identity-scvd-service
+
+bancosmart:
+  scvd:
+    min-score: 96.0
+    mock-enabled: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
