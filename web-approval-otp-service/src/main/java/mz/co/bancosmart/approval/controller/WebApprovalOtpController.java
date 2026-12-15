@@ -3,9 +3,13 @@ package mz.co.bancosmart.approval.controller;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import mz.co.bancosmart.approval.domain.ApprovalSessionEntity;
+import mz.co.bancosmart.approval.integration.WebApprovalIntegrationClient;
 import mz.co.bancosmart.approval.repository.ApprovalSessionRepository;
 import mz.co.bancosmart.common.dto.ApiResponse;
+import mz.co.bancosmart.common.dto.CreateApprovalSessionRequest;
 import mz.co.bancosmart.common.enums.CreditApplicationStatus;
+import mz.co.bancosmart.common.security.RbacHelper;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -21,14 +25,46 @@ public class WebApprovalOtpController {
     private static final int MAX_OTP_ATTEMPTS = 3;
     private final SecureRandom random = new SecureRandom();
     private final ApprovalSessionRepository repository;
+    private final WebApprovalIntegrationClient integrationClient;
 
-    public WebApprovalOtpController(ApprovalSessionRepository repository) {
+    @Value("${bancosmart.security.enforce-rbac:false}")
+    private boolean enforceRbac;
+
+    @Value("${bancosmart.security.internal-key:BancoSmart-Internal-Service-Key-2026}")
+    private String internalKey;
+
+    public WebApprovalOtpController(ApprovalSessionRepository repository,
+                                    WebApprovalIntegrationClient integrationClient) {
         this.repository = repository;
+        this.integrationClient = integrationClient;
     }
 
     public record WebBiometricRequest(@NotBlank String facialImageBase64, boolean livenessPassed, String faeNuit) {}
     public record DecisionRequest(@NotBlank String decision) {}
     public record ConfirmOtpRequest(@NotBlank String otpCode) {}
+
+    /**
+     * Endpoint interno chamado pelo credit-orchestrator-service ao criar um pedido de fixação.
+     */
+    @PostMapping("/sessions")
+    public ResponseEntity<ApiResponse<ApprovalSessionEntity>> createSession(
+            @RequestHeader(value = RbacHelper.HEADER_ACTOR_ROLE, required = false) String role,
+            @RequestHeader(value = RbacHelper.HEADER_INTERNAL_KEY, required = false) String reqInternalKey,
+            @RequestBody CreateApprovalSessionRequest req) {
+
+        if (!RbacHelper.isAuthorized(enforceRbac, role, reqInternalKey, internalKey,
+                RbacHelper.ROLE_INTERNAL, RbacHelper.ROLE_ADMIN)) {
+            return ResponseEntity.status(403).body(ApiResponse.error("Acesso interno restrito."));
+        }
+
+        ApprovalSessionEntity session = new ApprovalSessionEntity();
+        session.setWebToken(req.webToken());
+        session.setApplicationId(req.applicationId());
+        session.setFaeNuit(req.faeNuit());
+        session.setExpiresAt(Instant.now().plus(24, ChronoUnit.HOURS));
+        ApprovalSessionEntity saved = repository.save(session);
+        return ResponseEntity.ok(ApiResponse.ok("Sessão de aprovação web criada.", saved));
+    }
 
     @PostMapping("/{token}/verify-biometrics")
     public ResponseEntity<ApiResponse<Map<String, Object>>> verifyBiometricsOnLink(
@@ -53,9 +89,18 @@ public class WebApprovalOtpController {
             return ResponseEntity.status(410).body(ApiResponse.error("Link seguro expirado."));
         }
 
+        boolean scvdValid = integrationClient.verifyBiometricsViaScvd(session.getFaeNuit(), req.facialImageBase64());
+        if (!scvdValid) {
+            return ResponseEntity.status(401)
+                    .body(ApiResponse.error("Validação biométrica facial rejeitada pelo SCVD."));
+        }
+
         session.setBiometricVerified(true);
         session.setUpdatedAt(Instant.now());
         repository.save(session);
+
+        integrationClient.publishAudit("WEB_LINK_BIOMETRICS_VERIFIED", session.getFaeNuit(),
+                session.getApplicationId(), "Biometria SCVD confirmada no link seguro do FAE.");
 
         return ResponseEntity.ok(ApiResponse.ok("Biometria SCVD confirmada. Pedido de fixação desbloqueado.", Map.of(
                 "token", token,
@@ -107,13 +152,18 @@ public class WebApprovalOtpController {
             return ResponseEntity.badRequest().body(ApiResponse.error("Código OTP inválido."));
         }
 
-        CreditApplicationStatus finalStatus = "APPROVE".equals(session.getRequestedDecision())
+        String decision = session.getRequestedDecision();
+        CreditApplicationStatus finalStatus = "APPROVE".equals(decision)
                 ? CreditApplicationStatus.APPROVED_BY_FAE
                 : CreditApplicationStatus.REJECTED_BY_FAE;
         session.setFinalStatus(finalStatus);
         session.setOtpCode(null);
         session.setUpdatedAt(Instant.now());
         repository.save(session);
+
+        integrationClient.notifyCreditOrchestrator(session.getApplicationId(), decision, token);
+        integrationClient.publishAudit("WEB_LINK_OTP_CONFIRMED", session.getFaeNuit(),
+                session.getApplicationId(), "Decisão FAE confirmada via Biometria SCVD + OTP: " + finalStatus);
 
         return ResponseEntity.ok(ApiResponse.ok("Decisão confirmada via Biometria + OTP.", Map.of(
                 "token", token,

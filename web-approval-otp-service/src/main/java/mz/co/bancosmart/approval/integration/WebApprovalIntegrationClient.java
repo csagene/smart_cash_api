@@ -1,0 +1,119 @@
+package mz.co.bancosmart.approval.integration;
+
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
+import io.github.resilience4j.retry.annotation.Retry;
+import mz.co.bancosmart.common.dto.AuditEventDto;
+import mz.co.bancosmart.common.dto.FaeDecisionCallbackRequest;
+import mz.co.bancosmart.common.messaging.RabbitConstants;
+import mz.co.bancosmart.common.security.RbacHelper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
+import org.springframework.amqp.support.converter.MessageConverter;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+
+import java.time.Instant;
+import java.util.Map;
+
+@Component
+public class WebApprovalIntegrationClient {
+
+    private static final Logger log = LoggerFactory.getLogger(WebApprovalIntegrationClient.class);
+
+    private final RestClient identityRestClient;
+    private final RestClient creditRestClient;
+    private final RabbitTemplate rabbitTemplate;
+
+    @Value("${bancosmart.integration.remote-calls-enabled:false}")
+    private boolean remoteCallsEnabled;
+
+    @Value("${bancosmart.messaging.rabbitmq-enabled:false}")
+    private boolean rabbitEnabled;
+
+    @Value("${bancosmart.security.internal-key:BancoSmart-Internal-Service-Key-2026}")
+    private String internalKey;
+
+    public WebApprovalIntegrationClient(
+            RestClient.Builder builder,
+            @Value("${bancosmart.services.identity-url:http://localhost:8081}") String identityUrl,
+            @Value("${bancosmart.services.credit-url:http://localhost:8083}") String creditUrl,
+            @Autowired(required = false) RabbitTemplate rabbitTemplate) {
+        this.identityRestClient = builder.baseUrl(identityUrl).build();
+        this.creditRestClient = builder.baseUrl(creditUrl).build();
+        this.rabbitTemplate = rabbitTemplate;
+    }
+
+    /**
+     * Delega a validação facial do link seguro ao identity-scvd-service (que chama o SCVD oficial).
+     */
+    @CircuitBreaker(name = "identityService")
+    @Retry(name = "identityService")
+    public boolean verifyBiometricsViaScvd(String nuit, String facialImageBase64) {
+        if (!remoteCallsEnabled) {
+            return true;
+        }
+        try {
+            identityRestClient.post()
+                    .uri("/api/v1/identity/verify-biometrics/base64")
+                    .header(RbacHelper.HEADER_INTERNAL_KEY, internalKey)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(Map.of("nuit", nuit, "facialImageBase64", facialImageBase64))
+                    .retrieve()
+                    .toBodilessEntity();
+            return true;
+        } catch (Exception ex) {
+            log.warn("Validação biométrica SCVD falhou no link web para NUIT {}: {}", nuit, ex.getMessage());
+            return false;
+        }
+    }
+
+    @CircuitBreaker(name = "creditService", fallbackMethod = "notifyDecisionFallback")
+    @Retry(name = "creditService")
+    public void notifyCreditOrchestrator(String applicationId, String decision, String webToken) {
+        if (!remoteCallsEnabled) {
+            return;
+        }
+        creditRestClient.patch()
+                .uri("/api/v1/credits/{applicationId}/fae-decision", applicationId)
+                .header(RbacHelper.HEADER_INTERNAL_KEY, internalKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(new FaeDecisionCallbackRequest(decision, webToken))
+                .retrieve()
+                .toBodilessEntity();
+        log.info("Decisão do FAE ({}) notificada ao credit-orchestrator-service para {}", decision, applicationId);
+    }
+
+    public void notifyDecisionFallback(String applicationId, String decision, String webToken, Throwable ex) {
+        log.warn("Fallback ao notificar credit-orchestrator para {}: {}", applicationId, ex.getMessage());
+    }
+
+    public void publishAudit(String action, String faeNuit, String applicationId, String summary) {
+        if (!rabbitEnabled || rabbitTemplate == null) {
+            return;
+        }
+        try {
+            AuditEventDto event = new AuditEventDto(
+                    "web-approval-otp-service", action, faeNuit, RbacHelper.ROLE_FAE,
+                    faeNuit, applicationId, "web-app", "fae-browser", summary, Instant.now()
+            );
+            rabbitTemplate.convertAndSend(RabbitConstants.EVENTS_EXCHANGE, RabbitConstants.AUDIT_ROUTING_KEY, event);
+        } catch (Exception ex) {
+            log.warn("Falha ao publicar evento RabbitMQ: {}", ex.getMessage());
+        }
+    }
+
+    @Configuration
+    static class RabbitConfig {
+        @Bean
+        MessageConverter jackson2JsonMessageConverter() {
+            return new Jackson2JsonMessageConverter();
+        }
+    }
+}

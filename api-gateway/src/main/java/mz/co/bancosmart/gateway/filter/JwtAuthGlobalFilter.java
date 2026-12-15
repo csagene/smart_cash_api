@@ -1,5 +1,6 @@
 package mz.co.bancosmart.gateway.filter;
 
+import mz.co.bancosmart.common.security.RbacHelper;
 import mz.co.bancosmart.common.security.SimpleJwtUtil;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
@@ -21,14 +22,17 @@ public class JwtAuthGlobalFilter implements GlobalFilter, Ordered {
     @Value("${bancosmart.security.jwt-secret:BancoSmart-Credit-FAE-2026-SuperSecret-HMAC256-Key!!}")
     private String jwtSecret;
 
-    @Value("${bancosmart.security.enforce-jwt:false}")
+    @Value("${bancosmart.security.enforce-jwt:true}")
     private boolean enforceJwt;
 
     private static final List<String> PUBLIC_PREFIXES = List.of(
             "/api/v1/agents/login",
+            "/api/v1/identity/fae/",
             "/api/v1/identity/verify-biometrics",
             "/api/v1/web-approval/",
-            "/actuator/"
+            "/actuator/",
+            "/swagger-ui",
+            "/v3/api-docs"
     );
 
     @Override
@@ -47,8 +51,8 @@ public class JwtAuthGlobalFilter implements GlobalFilter, Ordered {
         try {
             Map<String, String> claims = SimpleJwtUtil.validateAndExtract(authHeader.substring(7), jwtSecret);
             ServerHttpRequest mutated = exchange.getRequest().mutate()
-                    .header("X-Actor-Id", claims.get("sub"))
-                    .header("X-Actor-Role", claims.get("role"))
+                    .header(RbacHelper.HEADER_ACTOR_ID, claims.get("sub"))
+                    .header(RbacHelper.HEADER_ACTOR_ROLE, claims.get("role"))
                     .build();
             return chain.filter(exchange.mutate().request(mutated).build());
         } catch (Exception ex) {

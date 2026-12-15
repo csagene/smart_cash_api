@@ -19,3 +19,6 @@ release.properties
 .DS_Store
 Thumbs.db
 *.log
+
+# Eclipse / STS workspace metadata
+.metadata/

@@ -44,6 +44,11 @@ spring:
           predicates:
             - Path=/api/v1/audit/**
 
+bancosmart:
+  security:
+    enforce-jwt: ${ENFORCE_JWT:true}
+    jwt-secret: ${JWT_SECRET:BancoSmart-Credit-FAE-2026-SuperSecret-HMAC256-Key!!}
+
 management:
   endpoints:
     web:

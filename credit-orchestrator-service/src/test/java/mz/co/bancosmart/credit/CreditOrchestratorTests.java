@@ -26,10 +26,11 @@ class CreditOrchestratorTests {
         assertTrue(sim.getBody().data().eligibleWithinMargin());
         assertFalse(sim.getBody().data().requiresPhysicalGuarantee());
 
-        var highLoan = controller.submitFixation("CRED-IDEMP-99", new CreditOrchestratorController.SubmitCreditRequest(
-                "104892371", new BigDecimal("900000.00"), 48,
-                DisbursementChannel.CONTA_BANCO_SMART, "000100001234567890123", "TOP_UP", "AGT-001"
-        ));
+        var highLoan = controller.submitFixation("CRED-IDEMP-99", "AGT-001", "ROLE_SUPPORT_AGENT", null,
+                new CreditOrchestratorController.SubmitCreditRequest(
+                        "104892371", new BigDecimal("900000.00"), 48,
+                        DisbursementChannel.CONTA_BANCO_SMART, "000100001234567890123", "TOP_UP", "AGT-001"
+                ));
         assertEquals(HttpStatus.OK, highLoan.getStatusCode());
         assertTrue(highLoan.getBody().data().isRequiresPhysicalGuarantee());
         assertNotNull(highLoan.getBody().data().getWebApprovalToken());

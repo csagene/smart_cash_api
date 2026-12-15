@@ -2,17 +2,16 @@ package mz.co.bancosmart.audit.controller;
 
 import mz.co.bancosmart.audit.domain.AuditLogEntity;
 import mz.co.bancosmart.audit.repository.AuditLogRepository;
+import mz.co.bancosmart.audit.service.AuditLedgerService;
 import mz.co.bancosmart.common.dto.ApiResponse;
 import mz.co.bancosmart.common.dto.AuditEventDto;
+import mz.co.bancosmart.common.security.RbacHelper;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.time.Instant;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 
@@ -21,47 +20,52 @@ import java.util.Map;
 public class AuditController {
 
     private final AuditLogRepository repository;
+    private final AuditLedgerService ledgerService;
 
-    public AuditController(AuditLogRepository repository) {
+    @Value("${bancosmart.security.enforce-rbac:false}")
+    private boolean enforceRbac;
+
+    @Value("${bancosmart.security.internal-key:BancoSmart-Internal-Service-Key-2026}")
+    private String internalKey;
+
+    public AuditController(AuditLogRepository repository, AuditLedgerService ledgerService) {
         this.repository = repository;
+        this.ledgerService = ledgerService;
     }
 
     @PostMapping("/events")
-    public synchronized ResponseEntity<ApiResponse<AuditLogEntity>> record(@RequestBody AuditEventDto event) {
-        var last = repository.findTopByOrderBySequenceNumDesc();
-        long seq = last.map(e -> e.getSequenceNum() + 1L).orElse(1L);
-        String prevHash = last.map(AuditLogEntity::getEntryHash).orElse("GENESIS");
-        Instant now = Instant.now();
+    public ResponseEntity<ApiResponse<AuditLogEntity>> record(
+            @RequestHeader(value = RbacHelper.HEADER_ACTOR_ROLE, required = false) String role,
+            @RequestHeader(value = RbacHelper.HEADER_INTERNAL_KEY, required = false) String reqInternalKey,
+            @RequestBody AuditEventDto event) {
 
-        String hash = computeHash(seq, prevHash, event.serviceName(), event.action(),
-                event.actorId(), event.referenceId(), now);
-
-        AuditLogEntity entity = new AuditLogEntity();
-        entity.setSequenceNum(seq);
-        entity.setPreviousHash(prevHash);
-        entity.setEntryHash(hash);
-        entity.setServiceName(event.serviceName());
-        entity.setAction(event.action());
-        entity.setActorId(event.actorId());
-        entity.setActorRole(event.actorRole());
-        entity.setNuit(event.nuit());
-        entity.setReferenceId(event.referenceId());
-        entity.setIpAddress(event.ipAddress());
-        entity.setDeviceFingerprint(event.deviceFingerprint());
-        entity.setSummary(event.summary());
-        entity.setRecordedAt(now);
-
-        return ResponseEntity.ok(ApiResponse.ok("Evento de auditoria imutável registado.", repository.save(entity)));
+        if (!RbacHelper.isAuthorized(enforceRbac, role, reqInternalKey, internalKey,
+                RbacHelper.ROLE_ADMIN, RbacHelper.ROLE_INTERNAL)) {
+            return ResponseEntity.status(403).body(ApiResponse.error("Acesso negado para registo de auditoria."));
+        }
+        return ResponseEntity.ok(ApiResponse.ok("Evento de auditoria imutável registado.", ledgerService.appendEvent(event)));
     }
 
     @GetMapping("/logs")
-    public ResponseEntity<ApiResponse<List<AuditLogEntity>>> list() {
+    public ResponseEntity<ApiResponse<List<AuditLogEntity>>> list(
+            @RequestHeader(value = RbacHelper.HEADER_ACTOR_ROLE, required = false) String role,
+            @RequestHeader(value = RbacHelper.HEADER_INTERNAL_KEY, required = false) String reqInternalKey) {
+
+        if (!RbacHelper.isAuthorized(enforceRbac, role, reqInternalKey, internalKey, RbacHelper.ROLE_ADMIN)) {
+            return ResponseEntity.status(403).body(ApiResponse.error("Apenas administradores podem consultar logs de auditoria."));
+        }
         return ResponseEntity.ok(ApiResponse.ok("Registos de auditoria imutáveis (Hash Chain).",
                 repository.findAllByOrderBySequenceNumAsc()));
     }
 
     @GetMapping("/verify-integrity")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> verifyIntegrity() {
+    public ResponseEntity<ApiResponse<Map<String, Object>>> verifyIntegrity(
+            @RequestHeader(value = RbacHelper.HEADER_ACTOR_ROLE, required = false) String role,
+            @RequestHeader(value = RbacHelper.HEADER_INTERNAL_KEY, required = false) String reqInternalKey) {
+
+        if (!RbacHelper.isAuthorized(enforceRbac, role, reqInternalKey, internalKey, RbacHelper.ROLE_ADMIN)) {
+            return ResponseEntity.status(403).body(ApiResponse.error("Apenas administradores podem verificar integridade."));
+        }
         List<AuditLogEntity> entries = repository.findAllByOrderBySequenceNumAsc();
         String expectedPrev = "GENESIS";
         for (AuditLogEntity e : entries) {
@@ -75,7 +79,13 @@ public class AuditController {
     }
 
     @GetMapping(value = "/export/csv", produces = "text/csv")
-    public ResponseEntity<String> exportCsv() {
+    public ResponseEntity<String> exportCsv(
+            @RequestHeader(value = RbacHelper.HEADER_ACTOR_ROLE, required = false) String role,
+            @RequestHeader(value = RbacHelper.HEADER_INTERNAL_KEY, required = false) String reqInternalKey) {
+
+        if (!RbacHelper.isAuthorized(enforceRbac, role, reqInternalKey, internalKey, RbacHelper.ROLE_ADMIN)) {
+            return ResponseEntity.status(403).body("Forbidden");
+        }
         StringBuilder sb = new StringBuilder("sequence,recorded_at,service,action,actor_id,role,nuit,reference_id,ip,entry_hash\n");
         for (AuditLogEntity e : repository.findAllByOrderBySequenceNumAsc()) {
             sb.append(e.getSequenceNum()).append(",")
@@ -97,16 +107,5 @@ public class AuditController {
 
     private String safe(String s) {
         return s == null ? "" : s.replace(",", " ");
-    }
-
-    private String computeHash(long seq, String prevHash, String service, String action,
-                               String actorId, String refId, Instant ts) {
-        try {
-            String payload = seq + "|" + prevHash + "|" + service + "|" + action + "|" + actorId + "|" + refId + "|" + ts;
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            return HexFormat.of().formatHex(md.digest(payload.getBytes(StandardCharsets.UTF_8)));
-        } catch (Exception e) {
-            throw new IllegalStateException("SHA-256 unavailable", e);
-        }
     }
 }

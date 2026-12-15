@@ -5,12 +5,18 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import mz.co.bancosmart.common.dto.ApiResponse;
+import mz.co.bancosmart.common.dto.CreateApprovalSessionRequest;
+import mz.co.bancosmart.common.dto.DisbursedCallbackRequest;
+import mz.co.bancosmart.common.dto.FaeDecisionCallbackRequest;
 import mz.co.bancosmart.common.enums.CreditApplicationStatus;
 import mz.co.bancosmart.common.enums.DisbursementChannel;
+import mz.co.bancosmart.common.security.RbacHelper;
 import mz.co.bancosmart.credit.domain.CreditApplicationEntity;
 import mz.co.bancosmart.credit.domain.RateParameterEntity;
+import mz.co.bancosmart.credit.integration.CreditIntegrationClient;
 import mz.co.bancosmart.credit.repository.CreditApplicationRepository;
 import mz.co.bancosmart.credit.repository.RateParameterRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -27,10 +33,20 @@ public class CreditOrchestratorController {
 
     private final CreditApplicationRepository creditRepo;
     private final RateParameterRepository rateRepo;
+    private final CreditIntegrationClient integrationClient;
 
-    public CreditOrchestratorController(CreditApplicationRepository creditRepo, RateParameterRepository rateRepo) {
+    @Value("${bancosmart.security.enforce-rbac:false}")
+    private boolean enforceRbac;
+
+    @Value("${bancosmart.security.internal-key:BancoSmart-Internal-Service-Key-2026}")
+    private String internalKey;
+
+    public CreditOrchestratorController(CreditApplicationRepository creditRepo,
+                                        RateParameterRepository rateRepo,
+                                        CreditIntegrationClient integrationClient) {
         this.creditRepo = creditRepo;
         this.rateRepo = rateRepo;
+        this.integrationClient = integrationClient;
     }
 
     public record SimulationRequest(
@@ -102,7 +118,14 @@ public class CreditOrchestratorController {
     }
 
     @PutMapping("/simulations/rates")
-    public ResponseEntity<ApiResponse<RateParameterEntity>> updateRates(@Valid @RequestBody UpdateRateRequest req) {
+    public ResponseEntity<ApiResponse<RateParameterEntity>> updateRates(
+            @RequestHeader(value = RbacHelper.HEADER_ACTOR_ROLE, required = false) String role,
+            @RequestHeader(value = RbacHelper.HEADER_INTERNAL_KEY, required = false) String reqInternalKey,
+            @Valid @RequestBody UpdateRateRequest req) {
+
+        if (!RbacHelper.isAuthorized(enforceRbac, role, reqInternalKey, internalKey, RbacHelper.ROLE_ADMIN)) {
+            return ResponseEntity.status(403).body(ApiResponse.error("Apenas administradores podem actualizar taxas."));
+        }
         RateParameterEntity rates = getDefaultRates();
         rates.setAnnualRatePercent(req.annualRatePercent());
         rates.setInsurancePercent(req.insurancePercent());
@@ -120,7 +143,15 @@ public class CreditOrchestratorController {
     @PostMapping("/credits")
     public ResponseEntity<ApiResponse<CreditApplicationEntity>> submitFixation(
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @RequestHeader(value = RbacHelper.HEADER_ACTOR_ID, required = false) String actorId,
+            @RequestHeader(value = RbacHelper.HEADER_ACTOR_ROLE, required = false) String role,
+            @RequestHeader(value = RbacHelper.HEADER_INTERNAL_KEY, required = false) String reqInternalKey,
             @Valid @RequestBody SubmitCreditRequest req) {
+
+        if (!RbacHelper.isAuthorized(enforceRbac, role, reqInternalKey, internalKey,
+                RbacHelper.ROLE_FAE, RbacHelper.ROLE_SUPPORT_AGENT, RbacHelper.ROLE_ADMIN)) {
+            return ResponseEntity.status(403).body(ApiResponse.error("Perfil sem permissão para submeter fixação."));
+        }
 
         if (idempotencyKey != null && !idempotencyKey.isBlank()) {
             var existing = creditRepo.findByIdempotencyKey(idempotencyKey);
@@ -150,16 +181,97 @@ public class CreditOrchestratorController {
         entity.setStatus(CreditApplicationStatus.AWAITING_FAE_WEB_APPROVAL);
 
         CreditApplicationEntity saved = creditRepo.save(entity);
+
+        integrationClient.registerApprovalSession(new CreateApprovalSessionRequest(
+                saved.getWebApprovalToken(),
+                saved.getApplicationId(),
+                saved.getNuit(),
+                saved.getRequestedAmountMzn(),
+                saved.getTermMonths(),
+                saved.getMonthlyInstallmentMzn(),
+                saved.getDisbursementChannel().name(),
+                saved.getDestinationReference()
+        ));
+
+        integrationClient.publishAudit(
+                "CREDIT_FIXATION_SUBMITTED",
+                actorId != null ? actorId : (req.agentCode() != null ? req.agentCode() : req.nuit()),
+                role != null ? role : (req.agentCode() != null ? RbacHelper.ROLE_SUPPORT_AGENT : RbacHelper.ROLE_FAE),
+                saved.getNuit(),
+                saved.getApplicationId(),
+                "Fixação preventiva submetida: " + saved.getRequestedAmountMzn() + " MZN / " + saved.getTermMonths() + " meses"
+        );
+
         return ResponseEntity.ok(ApiResponse.ok(
                 "Triagem AML/KYC aprovada, fixação preventiva registada no MRF e Link Web gerado para o FAE.", saved));
     }
 
     @PatchMapping("/credits/{applicationId}/confirm-physical-guarantee")
-    public ResponseEntity<ApiResponse<CreditApplicationEntity>> confirmGuarantee(@PathVariable String applicationId) {
+    public ResponseEntity<ApiResponse<CreditApplicationEntity>> confirmGuarantee(
+            @PathVariable String applicationId,
+            @RequestHeader(value = RbacHelper.HEADER_ACTOR_ROLE, required = false) String role,
+            @RequestHeader(value = RbacHelper.HEADER_INTERNAL_KEY, required = false) String reqInternalKey) {
+
+        if (!RbacHelper.isAuthorized(enforceRbac, role, reqInternalKey, internalKey, RbacHelper.ROLE_ADMIN)) {
+            return ResponseEntity.status(403).body(ApiResponse.error("Apenas o Backoffice pode confirmar garantias físicas."));
+        }
         return creditRepo.findByApplicationId(applicationId)
                 .map(app -> {
                     app.setPhysicalGuaranteeConfirmed(true);
                     return ResponseEntity.ok(ApiResponse.ok("Livrança/garantia física conferida no Backoffice.", creditRepo.save(app)));
+                })
+                .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    /**
+     * Callback interno chamado pelo web-approval-otp-service após o FAE confirmar Biometria + OTP.
+     */
+    @PatchMapping("/credits/{applicationId}/fae-decision")
+    public ResponseEntity<ApiResponse<CreditApplicationEntity>> applyFaeDecision(
+            @PathVariable String applicationId,
+            @RequestHeader(value = RbacHelper.HEADER_ACTOR_ROLE, required = false) String role,
+            @RequestHeader(value = RbacHelper.HEADER_INTERNAL_KEY, required = false) String reqInternalKey,
+            @RequestBody FaeDecisionCallbackRequest req) {
+
+        if (!RbacHelper.isAuthorized(enforceRbac, role, reqInternalKey, internalKey,
+                RbacHelper.ROLE_INTERNAL, RbacHelper.ROLE_ADMIN)) {
+            return ResponseEntity.status(403).body(ApiResponse.error("Acesso interno restrito."));
+        }
+        return creditRepo.findByApplicationId(applicationId)
+                .map(app -> {
+                    CreditApplicationStatus next = "APPROVE".equalsIgnoreCase(req.decision())
+                            ? CreditApplicationStatus.APPROVED_BY_FAE
+                            : CreditApplicationStatus.REJECTED_BY_FAE;
+                    app.setStatus(next);
+                    CreditApplicationEntity saved = creditRepo.save(app);
+                    integrationClient.publishAudit("CREDIT_FAE_DECISION", saved.getNuit(), RbacHelper.ROLE_FAE,
+                            saved.getNuit(), saved.getApplicationId(), "Decisão do FAE aplicada: " + next);
+                    return ResponseEntity.ok(ApiResponse.ok("Estado do pedido actualizado conforme decisão do FAE.", saved));
+                })
+                .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    /**
+     * Callback interno chamado pelo disbursement-service após desembolso concluído.
+     */
+    @PatchMapping("/credits/{applicationId}/disbursed")
+    public ResponseEntity<ApiResponse<CreditApplicationEntity>> markDisbursed(
+            @PathVariable String applicationId,
+            @RequestHeader(value = RbacHelper.HEADER_ACTOR_ROLE, required = false) String role,
+            @RequestHeader(value = RbacHelper.HEADER_INTERNAL_KEY, required = false) String reqInternalKey,
+            @RequestBody DisbursedCallbackRequest req) {
+
+        if (!RbacHelper.isAuthorized(enforceRbac, role, reqInternalKey, internalKey,
+                RbacHelper.ROLE_INTERNAL, RbacHelper.ROLE_ADMIN)) {
+            return ResponseEntity.status(403).body(ApiResponse.error("Acesso interno restrito."));
+        }
+        return creditRepo.findByApplicationId(applicationId)
+                .map(app -> {
+                    app.setStatus(CreditApplicationStatus.DISBURSED);
+                    CreditApplicationEntity saved = creditRepo.save(app);
+                    integrationClient.publishAudit("CREDIT_DISBURSED", "disbursement-service", RbacHelper.ROLE_INTERNAL,
+                            saved.getNuit(), saved.getApplicationId(), "Desembolso concluído: " + req.disbursementId());
+                    return ResponseEntity.ok(ApiResponse.ok("Pedido marcado como desembolsado.", saved));
                 })
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }

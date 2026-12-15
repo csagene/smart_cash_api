@@ -4,8 +4,10 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import mz.co.bancosmart.agent.domain.SupportAgentEntity;
+import mz.co.bancosmart.agent.messaging.AgentAuditPublisher;
 import mz.co.bancosmart.agent.repository.SupportAgentRepository;
 import mz.co.bancosmart.common.dto.ApiResponse;
+import mz.co.bancosmart.common.security.RbacHelper;
 import mz.co.bancosmart.common.security.SimpleJwtUtil;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
@@ -21,12 +23,21 @@ import java.util.UUID;
 public class SupportAgentController {
 
     private final SupportAgentRepository repository;
+    private final AgentAuditPublisher auditPublisher;
 
     @Value("${bancosmart.security.jwt-secret:}")
     private String jwtSecret;
 
-    public SupportAgentController(SupportAgentRepository repository) {
+    @Value("${bancosmart.security.enforce-rbac:false}")
+    private boolean enforceRbac;
+
+    @Value("${bancosmart.security.internal-key:BancoSmart-Internal-Service-Key-2026}")
+    private String internalKey;
+
+    public SupportAgentController(SupportAgentRepository repository,
+                                  AgentAuditPublisher auditPublisher) {
         this.repository = repository;
+        this.auditPublisher = auditPublisher;
     }
 
     public record CreateAgentRequest(
@@ -43,17 +54,33 @@ public class SupportAgentController {
     ) {}
 
     @GetMapping
-    public ResponseEntity<ApiResponse<List<SupportAgentEntity>>> listAgents() {
+    public ResponseEntity<ApiResponse<List<SupportAgentEntity>>> listAgents(
+            @RequestHeader(value = RbacHelper.HEADER_ACTOR_ROLE, required = false) String role,
+            @RequestHeader(value = RbacHelper.HEADER_INTERNAL_KEY, required = false) String reqInternalKey) {
+
+        if (!RbacHelper.isAuthorized(enforceRbac, role, reqInternalKey, internalKey, RbacHelper.ROLE_ADMIN)) {
+            return ResponseEntity.status(403).body(ApiResponse.error("Apenas administradores podem listar agentes."));
+        }
         return ResponseEntity.ok(ApiResponse.ok("Lista de Agentes de Suporte.", repository.findAll()));
     }
 
     @PostMapping
-    public ResponseEntity<ApiResponse<SupportAgentEntity>> registerAgent(@Valid @RequestBody CreateAgentRequest req) {
+    public ResponseEntity<ApiResponse<SupportAgentEntity>> registerAgent(
+            @RequestHeader(value = RbacHelper.HEADER_ACTOR_ID, required = false) String actorId,
+            @RequestHeader(value = RbacHelper.HEADER_ACTOR_ROLE, required = false) String role,
+            @RequestHeader(value = RbacHelper.HEADER_INTERNAL_KEY, required = false) String reqInternalKey,
+            @Valid @RequestBody CreateAgentRequest req) {
+
+        if (!RbacHelper.isAuthorized(enforceRbac, role, reqInternalKey, internalKey, RbacHelper.ROLE_ADMIN)) {
+            return ResponseEntity.status(403).body(ApiResponse.error("Apenas administradores podem cadastrar agentes."));
+        }
         String code = "AGT-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase();
         SupportAgentEntity saved = repository.save(new SupportAgentEntity(
                 code, req.fullName(), req.nuit(), req.province(),
                 req.authorizedDeviceId(), req.contractEndDate()
         ));
+        auditPublisher.publish("AGENT_REGISTERED", actorId != null ? actorId : "admin",
+                RbacHelper.ROLE_ADMIN, code, "Agente cadastrado até " + req.contractEndDate());
         return ResponseEntity.ok(ApiResponse.ok("Agente de Suporte cadastrado com validade TTL.", saved));
     }
 
@@ -69,21 +96,34 @@ public class SupportAgentController {
         if (!agent.getAuthorizedDeviceId().equals(req.deviceId())) {
             return ResponseEntity.status(403).body(ApiResponse.error("Dispositivo não autorizado (Device Binding)."));
         }
-        String jwt = SimpleJwtUtil.generateToken(agent.getAgentCode(), "ROLE_SUPPORT_AGENT", 28800, jwtSecret);
+        String jwt = SimpleJwtUtil.generateToken(agent.getAgentCode(), RbacHelper.ROLE_SUPPORT_AGENT, 28800, jwtSecret);
+        auditPublisher.publish("AGENT_LOGIN", agent.getAgentCode(), RbacHelper.ROLE_SUPPORT_AGENT,
+                agent.getAgentCode(), "Login autorizado no dispositivo " + req.deviceId());
         return ResponseEntity.ok(ApiResponse.ok("Login Modo Agente autorizado.", Map.of(
                 "agentCode", agent.getAgentCode(),
-                "role", "ROLE_SUPPORT_AGENT",
+                "role", RbacHelper.ROLE_SUPPORT_AGENT,
                 "expiresOn", agent.getContractEndDate().toString(),
                 "token", jwt
         )));
     }
 
     @PatchMapping("/{agentCode}/revoke")
-    public ResponseEntity<ApiResponse<SupportAgentEntity>> revoke(@PathVariable String agentCode) {
+    public ResponseEntity<ApiResponse<SupportAgentEntity>> revoke(
+            @PathVariable String agentCode,
+            @RequestHeader(value = RbacHelper.HEADER_ACTOR_ID, required = false) String actorId,
+            @RequestHeader(value = RbacHelper.HEADER_ACTOR_ROLE, required = false) String role,
+            @RequestHeader(value = RbacHelper.HEADER_INTERNAL_KEY, required = false) String reqInternalKey) {
+
+        if (!RbacHelper.isAuthorized(enforceRbac, role, reqInternalKey, internalKey, RbacHelper.ROLE_ADMIN)) {
+            return ResponseEntity.status(403).body(ApiResponse.error("Apenas administradores podem revogar agentes."));
+        }
         return repository.findByAgentCode(agentCode)
                 .map(agent -> {
                     agent.setActive(false);
-                    return ResponseEntity.ok(ApiResponse.ok("Acesso do Agente revogado imediatamente.", repository.save(agent)));
+                    SupportAgentEntity saved = repository.save(agent);
+                    auditPublisher.publish("AGENT_REVOKED", actorId != null ? actorId : "admin",
+                            RbacHelper.ROLE_ADMIN, agentCode, "Acesso do agente revogado imediatamente.");
+                    return ResponseEntity.ok(ApiResponse.ok("Acesso do Agente revogado imediatamente.", saved));
                 })
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }

@@ -18,9 +18,10 @@ class SupportAgentServiceTests {
 
     @Test
     void shouldRegisterLoginAndRevokeAgentWithDeviceBinding() {
-        var created = controller.registerAgent(new SupportAgentController.CreateAgentRequest(
-                "João Sitoe", "109887766", "Maputo", "DEV-ANDROID-01", LocalDate.now().plusDays(30)
-        ));
+        var created = controller.registerAgent("admin", "ROLE_ADMIN", null,
+                new SupportAgentController.CreateAgentRequest(
+                        "João Sitoe", "109887766", "Maputo", "DEV-ANDROID-01", LocalDate.now().plusDays(30)
+                ));
         assertEquals(HttpStatus.OK, created.getStatusCode());
         String code = created.getBody().data().getAgentCode();
 
@@ -34,7 +35,7 @@ class SupportAgentServiceTests {
         assertNotNull(okLogin.getBody().data().get("token"));
 
         // 1-click revoke blocks subsequent login
-        controller.revoke(code);
+        controller.revoke(code, "admin", "ROLE_ADMIN", null);
         var afterRevoke = controller.login(new SupportAgentController.AgentLoginRequest(code, "DEV-ANDROID-01"));
         assertEquals(HttpStatus.FORBIDDEN, afterRevoke.getStatusCode());
     }

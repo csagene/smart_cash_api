@@ -13,6 +13,41 @@ spring:
       ddl-auto: validate
   flyway:
     enabled: true
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:bancosmart}
+    password: ${RABBITMQ_PASS:bancosmart_dev_password}
+    dynamic: ${RABBITMQ_ENABLED:false}
+    listener:
+      simple:
+        auto-startup: ${RABBITMQ_ENABLED:false}
+  autoconfigure:
+    exclude: ${RABBIT_AUTOCONFIG_EXCLUDE:org.springframework.boot.autoconfigure.amqp.RabbitAutoConfiguration}
+
+bancosmart:
+  messaging:
+    rabbitmq-enabled: ${RABBITMQ_ENABLED:false}
+  integration:
+    remote-calls-enabled: ${REMOTE_CALLS_ENABLED:false}
+  services:
+    approval-url: ${APPROVAL_SERVICE_URL:http://localhost:8084}
+  security:
+    enforce-rbac: ${ENFORCE_RBAC:false}
+    internal-key: ${INTERNAL_SERVICE_KEY:BancoSmart-Internal-Service-Key-2026}
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      approvalService:
+        slidingWindowSize: 10
+        failureRateThreshold: 50
+        waitDurationInOpenState: 15s
+  retry:
+    instances:
+      approvalService:
+        maxAttempts: 2
+        waitDuration: 300ms
 
 management:
   endpoints:
