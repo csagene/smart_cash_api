@@ -28,15 +28,12 @@
     </properties>
 
     <modules>
-        <module>shared-common</module>
-        <module>eureka-server</module>
-        <module>api-gateway</module>
-        <module>identity-scvd-service</module>
-        <module>agent-service</module>
-        <module>credit-orchestrator-service</module>
-        <module>web-approval-otp-service</module>
-        <module>disbursement-service</module>
-        <module>audit-reporting-service</module>
+        <module>smart-common</module>
+        <module>smart-discovery</module>
+        <module>smart-gateway</module>
+        <module>smart-auth</module>
+        <module>smart-credit</module>
+        <module>smart-payments</module>
     </modules>
 
     <dependencyManagement>
@@ -60,7 +57,7 @@
             </dependency>
             <dependency>
                 <groupId>mz.co.bancosmart</groupId>
-                <artifactId>shared-common</artifactId>
+                <artifactId>smart-common</artifactId>
                 <version>${project.version}</version>
             </dependency>
         </dependencies>

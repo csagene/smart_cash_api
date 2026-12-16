@@ -1,0 +1,54 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: smart-gateway
+  cloud:
+    gateway:
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowedOrigins: "*"
+            allowedMethods:
+              - GET
+              - POST
+              - PUT
+              - PATCH
+              - DELETE
+              - OPTIONS
+            allowedHeaders: "*"
+      routes:
+        - id: smart-auth
+          uri: ${AUTH_SERVICE_URL:lb://smart-auth}
+          predicates:
+            - Path=/api/v1/identity/**,/api/v1/agents/**
+        - id: smart-credit
+          uri: ${CREDIT_SERVICE_URL:lb://smart-credit}
+          predicates:
+            - Path=/api/v1/simulations/**,/api/v1/credits/**,/api/v1/documents/**,/api/v1/compliance/**,/api/v1/web-approval/**
+        - id: smart-payments
+          uri: ${PAYMENTS_SERVICE_URL:lb://smart-payments}
+          predicates:
+            - Path=/api/v1/disbursements/**,/api/v1/audit/**
+
+eureka:
+  client:
+    enabled: ${EUREKA_ENABLED:true}
+    register-with-eureka: ${EUREKA_ENABLED:true}
+    fetch-registry: ${EUREKA_ENABLED:true}
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+  instance:
+    prefer-ip-address: true
+
+bancosmart:
+  security:
+    enforce-jwt: ${ENFORCE_JWT:true}
+    jwt-secret: ${JWT_SECRET:BancoSmart-Credit-FAE-2026-SuperSecret-HMAC256-Key!!}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,gateway

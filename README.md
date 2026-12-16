@@ -12,15 +12,12 @@ Arquitetura **API-First em Microsserviços** construída em **Java 21 LTS + Spri
 
 | Módulo / Serviço | Porta | Base de Dados | Responsabilidade Principal | Documentação Swagger UI |
 | :--- | :---: | :--- | :--- | :--- |
-| `eureka-server` | `8761` | — | **Service Discovery (Netflix Eureka)**: registo automático de todos os microsserviços e balanceamento `lb://` no API Gateway | `http://localhost:8761` |
-| `api-gateway` | `8080` | — | Ponto único de entrada (DMZ), roteamento via Eureka (`lb://`), CORS, validação **JWT** e injeção de `X-Actor-Id` / `X-Actor-Role` | — |
-| `identity-scvd-service` | `8081` | — | Integração oficial **SCVD**: OAuth2 (`SCVD-AUTH`), confirmação de Funcionário Público pelo NUIT e validação biométrica facial remota no SCVD | `http://localhost:8081/swagger-ui.html` |
-| `agent-service` | `8082` | `agent_db` | Gestão de **Agentes de Suporte** externos (contrato curto TTL, *Device Binding*, revogação em 1 clique, emissão JWT) | `http://localhost:8082/swagger-ui.html` |
-| `credit-orchestrator-service` | `8083` | `credit_db` | Simulador com taxas parametrizáveis, submissão de fixação MRF (`Idempotency-Key`), regra de garantia física (`> 750.000 MZN`) e geração de token web | `http://localhost:8083/swagger-ui.html` |
-| `web-approval-otp-service` | `8084` | `approval_db` | Jornada do Link Seguro do FAE: **1.º Biometria Facial via SCVD** → visualização do pedido → **2.º Código OTP** para Aprovar/Rejeitar | `http://localhost:8084/swagger-ui.html` |
-| `disbursement-service` | `8085` | `disbursement_db` | Desembolso multi-canal (**Conta Banco Smart, NIB, M-Pesa, e-Mola, m-Kesh**) com `Idempotency-Key` e bloqueio de contas de terceiros (titularidade NUIT) | `http://localhost:8085/swagger-ui.html` |
-| `audit-reporting-service` | `8086` | `audit_db` | Trilha de auditoria imutável (**SHA-256 Hash Chain**), consumidor RabbitMQ (`bancosmart.audit.queue`), verificação de integridade e exportação CSV | `http://localhost:8086/swagger-ui.html` |
-| `shared-common` | — | — | Biblioteca comum (`ApiResponse`, `AuditEventDto`, `SimpleJwtUtil`, `RbacHelper`, `RabbitConstants`, DTOs internos) | — |
+| `smart-discovery` | `8761` | — | **Service Discovery (Netflix Eureka)**: registo automático dos serviços e balanceamento `lb://` no Gateway | `http://localhost:8761` |
+| `smart-gateway` | `8080` | — | Ponto único de entrada (DMZ), roteamento via Eureka (`lb://`), CORS, validação **JWT** e injeção de `X-Actor-Id` / `X-Actor-Role` | — |
+| `smart-auth` | `8081` | `auth_db` | Conector oficial **SCVD** (OAuth2, FAE pelo NUIT, Biometria Facial remota e Fixações SCVD) + **Agentes de Suporte** (TTL, Device Binding, Revogação) | `http://localhost:8081/swagger-ui.html` |
+| `smart-credit` | `8082` | `credit_db` | **Simulador** parametrizável, triagem **AML/KYC**, envio documental ao **GED** (zero retenção de binários), submissão de fixações ao SCVD + **Link Seguro Web & OTP** | `http://localhost:8082/swagger-ui.html` |
+| `smart-payments` | `8083` | `payments_db` | **Desembolso Multi-Canal** (Conta Smart, NIB, M-Pesa, e-Mola, m-Kesh) com validação de titularidade NUIT + **Auditoria Imutável SHA-256** (consumidor RabbitMQ) & CSV | `http://localhost:8083/swagger-ui.html` |
+| `smart-common` | — | — | Biblioteca interna partilhada (`jar`, sem porta): DTOs, `ApiResponse`, `SimpleJwtUtil`, `RbacHelper`, `RabbitConstants` | — |
 
 ---
 
@@ -109,17 +106,15 @@ Cada microsserviço arranca autonomamente com H2 (modo PostgreSQL) + Flyway, sem
 ```powershell
 cd D:\SMART\banco-smart-api
 
-# Primeiro compila e instala o módulo shared-common no repositório local
-.\mvnw.cmd -B -pl shared-common install
+# Primeiro compila e instala o módulo smart-common no repositório local
+.\mvnw.cmd -B -pl smart-common install
 
-# Depois arranca o(s) serviço(s) que desejares (cada um num terminal PowerShell):
-.\mvnw.cmd -pl api-gateway spring-boot:run
-.\mvnw.cmd -pl identity-scvd-service spring-boot:run
-.\mvnw.cmd -pl agent-service spring-boot:run
-.\mvnw.cmd -pl credit-orchestrator-service spring-boot:run
-.\mvnw.cmd -pl web-approval-otp-service spring-boot:run
-.\mvnw.cmd -pl disbursement-service spring-boot:run
-.\mvnw.cmd -pl audit-reporting-service spring-boot:run
+# Depois arranca os 5 serviços (cada um num terminal PowerShell):
+.\mvnw.cmd -pl smart-discovery spring-boot:run
+.\mvnw.cmd -pl smart-auth spring-boot:run
+.\mvnw.cmd -pl smart-credit spring-boot:run
+.\mvnw.cmd -pl smart-payments spring-boot:run
+.\mvnw.cmd -pl smart-gateway spring-boot:run
 ```
 
 ### Opção C — Correr no IntelliJ IDEA ou Eclipse / STS

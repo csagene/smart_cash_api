@@ -43,52 +43,31 @@ services:
       timeout: 5s
       retries: 5
 
-  eureka-server:
+  smart-discovery:
     build:
       context: .
       dockerfile: Dockerfile
       args:
-        SERVICE_MODULE: eureka-server
-    container_name: bancosmart-eureka-server
+        SERVICE_MODULE: smart-discovery
+    container_name: bancosmart-discovery
     ports:
       - "8761:8761"
     environment:
-      EUREKA_HOSTNAME: eureka-server
+      EUREKA_HOSTNAME: smart-discovery
 
-  audit-reporting-service:
+  smart-auth:
     build:
       context: .
       dockerfile: Dockerfile
       args:
-        SERVICE_MODULE: audit-reporting-service
-    container_name: bancosmart-audit-service
-    ports:
-      - "8086:8086"
-    environment:
-      DB_URL: jdbc:postgresql://postgres:5432/audit_db
-      DB_USER: bancosmart
-      DB_PASS: bancosmart_dev_password
-      RABBITMQ_HOST: rabbitmq
-      RABBITMQ_ENABLED: "true"
-      RABBIT_AUTOCONFIG_EXCLUDE: ""
-      EUREKA_URL: http://eureka-server:8761/eureka/
-      ENFORCE_RBAC: "true"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
-
-  identity-scvd-service:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      args:
-        SERVICE_MODULE: identity-scvd-service
-    container_name: bancosmart-identity-service
+        SERVICE_MODULE: smart-auth
+    container_name: bancosmart-auth
     ports:
       - "8081:8081"
     environment:
+      DB_URL: jdbc:postgresql://postgres:5432/auth_db
+      DB_USER: bancosmart
+      DB_PASS: bancosmart_dev_password
       SCVD_MODE: ${SCVD_MODE:-real}
       SCVD_FIXATION_MODE: ${SCVD_FIXATION_MODE:-mock}
       SCVD_BASE_URL: ${SCVD_BASE_URL:-https://scvd-mobile-api.rsig.gov.mz/scvd/services/api/v1.0}
@@ -98,44 +77,25 @@ services:
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_ENABLED: "true"
       RABBIT_AUTOCONFIG_EXCLUDE: ""
-      EUREKA_URL: http://eureka-server:8761/eureka/
-    depends_on:
-      rabbitmq:
-        condition: service_healthy
-
-  agent-service:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      args:
-        SERVICE_MODULE: agent-service
-    container_name: bancosmart-agent-service
-    ports:
-      - "8082:8082"
-    environment:
-      DB_URL: jdbc:postgresql://postgres:5432/agent_db
-      DB_USER: bancosmart
-      DB_PASS: bancosmart_dev_password
-      RABBITMQ_HOST: rabbitmq
-      RABBITMQ_ENABLED: "true"
-      RABBIT_AUTOCONFIG_EXCLUDE: ""
-      EUREKA_URL: http://eureka-server:8761/eureka/
+      EUREKA_URL: http://smart-discovery:8761/eureka/
       ENFORCE_RBAC: "true"
     depends_on:
       postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      smart-discovery:
+        condition: service_started
 
-  credit-orchestrator-service:
+  smart-credit:
     build:
       context: .
       dockerfile: Dockerfile
       args:
-        SERVICE_MODULE: credit-orchestrator-service
-    container_name: bancosmart-credit-service
+        SERVICE_MODULE: smart-credit
+    container_name: bancosmart-credit
     ports:
-      - "8083:8083"
+      - "8082:8082"
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/credit_db
       DB_USER: bancosmart
@@ -143,10 +103,10 @@ services:
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_ENABLED: "true"
       RABBIT_AUTOCONFIG_EXCLUDE: ""
-      EUREKA_URL: http://eureka-server:8761/eureka/
+      EUREKA_URL: http://smart-discovery:8761/eureka/
       REMOTE_CALLS_ENABLED: "true"
-      IDENTITY_SERVICE_URL: http://identity-scvd-service:8081
-      APPROVAL_SERVICE_URL: http://web-approval-otp-service:8084
+      AUTH_SERVICE_URL: http://smart-auth:8081
+      CREDIT_SERVICE_URL: http://smart-credit:8082
       BANK_INTEGRATION_MODE: ${BANK_INTEGRATION_MODE:-mock}
       ENFORCE_RBAC: "true"
     depends_on:
@@ -154,86 +114,57 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      smart-discovery:
+        condition: service_started
 
-  web-approval-otp-service:
+  smart-payments:
     build:
       context: .
       dockerfile: Dockerfile
       args:
-        SERVICE_MODULE: web-approval-otp-service
-    container_name: bancosmart-approval-service
+        SERVICE_MODULE: smart-payments
+    container_name: bancosmart-payments
     ports:
-      - "8084:8084"
+      - "8083:8083"
     environment:
-      DB_URL: jdbc:postgresql://postgres:5432/approval_db
+      DB_URL: jdbc:postgresql://postgres:5432/payments_db
       DB_USER: bancosmart
       DB_PASS: bancosmart_dev_password
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_ENABLED: "true"
       RABBIT_AUTOCONFIG_EXCLUDE: ""
-      EUREKA_URL: http://eureka-server:8761/eureka/
+      EUREKA_URL: http://smart-discovery:8761/eureka/
       REMOTE_CALLS_ENABLED: "true"
-      IDENTITY_SERVICE_URL: http://identity-scvd-service:8081
-      CREDIT_SERVICE_URL: http://credit-orchestrator-service:8083
+      CREDIT_SERVICE_URL: http://smart-credit:8082
       ENFORCE_RBAC: "true"
     depends_on:
       postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      smart-discovery:
+        condition: service_started
 
-  disbursement-service:
+  smart-gateway:
     build:
       context: .
       dockerfile: Dockerfile
       args:
-        SERVICE_MODULE: disbursement-service
-    container_name: bancosmart-disbursement-service
-    ports:
-      - "8085:8085"
-    environment:
-      DB_URL: jdbc:postgresql://postgres:5432/disbursement_db
-      DB_USER: bancosmart
-      DB_PASS: bancosmart_dev_password
-      RABBITMQ_HOST: rabbitmq
-      RABBITMQ_ENABLED: "true"
-      RABBIT_AUTOCONFIG_EXCLUDE: ""
-      EUREKA_URL: http://eureka-server:8761/eureka/
-      REMOTE_CALLS_ENABLED: "true"
-      CREDIT_SERVICE_URL: http://credit-orchestrator-service:8083
-      ENFORCE_RBAC: "true"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
-
-  api-gateway:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      args:
-        SERVICE_MODULE: api-gateway
-    container_name: bancosmart-api-gateway
+        SERVICE_MODULE: smart-gateway
+    container_name: bancosmart-gateway
     ports:
       - "8080:8080"
     environment:
       ENFORCE_JWT: "true"
-      EUREKA_URL: http://eureka-server:8761/eureka/
-      IDENTITY_SERVICE_URL: lb://identity-scvd-service
-      AGENT_SERVICE_URL: lb://agent-service
-      CREDIT_SERVICE_URL: lb://credit-orchestrator-service
-      APPROVAL_SERVICE_URL: lb://web-approval-otp-service
-      DISBURSEMENT_SERVICE_URL: lb://disbursement-service
-      AUDIT_SERVICE_URL: lb://audit-reporting-service
+      EUREKA_URL: http://smart-discovery:8761/eureka/
+      AUTH_SERVICE_URL: lb://smart-auth
+      CREDIT_SERVICE_URL: lb://smart-credit
+      PAYMENTS_SERVICE_URL: lb://smart-payments
     depends_on:
-      - eureka-server
-      - identity-scvd-service
-      - agent-service
-      - credit-orchestrator-service
-      - web-approval-otp-service
-      - disbursement-service
-      - audit-reporting-service
+      - smart-discovery
+      - smart-auth
+      - smart-credit
+      - smart-payments
 
 volumes:
   pgdata:
