@@ -29,7 +29,7 @@ public class ScvdProperties {
     private String fixationApprovePath = "/fixationws/fixation/{orderId}/approve";
     private String fixationRejectPath = "/fixationws/fixation/{orderId}/reject";
 
-    private String basicAuth = "c2N2ZC1pbnBzOnNjdmRpbnBz";
+    private String basicAuth = "c2N2ZC1hcGk6c2N2ZGFwaQ==";
     private String username = "000000000";
     private String password = "scvd2022";
 

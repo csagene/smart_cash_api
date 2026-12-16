@@ -32,7 +32,7 @@ class RealScvdGatewayAdapterTests {
         // 1. SCVD-AUTH OAuth2 Token
         server.expect(requestTo("https://scvd-mobile-api.rsig.gov.mz/scvd/services/api/v1.0/authws/oauth/token"))
                 .andExpect(method(HttpMethod.POST))
-                .andExpect(header(HttpHeaders.AUTHORIZATION, "Basic c2N2ZC1pbnBzOnNjdmRpbnBz"))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Basic c2N2ZC1hcGk6c2N2ZGFwaQ=="))
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_FORM_URLENCODED))
                 .andRespond(withSuccess("{\"access_token\":\"scvd-jwt-token-123\",\"expires_in\":3600}", MediaType.APPLICATION_JSON));
 

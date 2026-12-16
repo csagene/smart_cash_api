@@ -48,7 +48,7 @@ Arquitetura **API-First em Microsserviços** construída em **Java 21 LTS + Spri
 | `SCVD_FIXATION_LIST_PATH` | `/fixationws/fixation/by-nuit/{nuit}` | Caminho configurável no SCVD para listar pedidos submetidos de um FAE |
 | `SCVD_FIXATION_APPROVE_PATH` | `/fixationws/fixation/{orderId}/approve` | Caminho configurável no SCVD para aprovar pedido de fixação |
 | `SCVD_FIXATION_REJECT_PATH` | `/fixationws/fixation/{orderId}/reject` | Caminho configurável no SCVD para rejeitar pedido de fixação |
-| `SCVD_BASIC_AUTH` | `c2N2ZC1pbnBzOnNjdmRpbnBz` | Credencial Base64 (`client_id:client_secret`) para `SCVD-AUTH` |
+| `SCVD_BASIC_AUTH` | `c2N2ZC1hcGk6c2N2ZGFwaQ==` | Credencial Base64 (`client_id:client_secret`) para `SCVD-AUTH` |
 | `SCVD_USERNAME` | `000000000` | Utilizador OAuth2 (`grant_type=password`) no `SCVD-AUTH` |
 | `SCVD_PASSWORD` | `scvd2022` | Password OAuth2 no `SCVD-AUTH` |
 

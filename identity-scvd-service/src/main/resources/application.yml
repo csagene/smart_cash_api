@@ -36,7 +36,7 @@ bancosmart:
     fixation-list-by-nuit-path: ${SCVD_FIXATION_LIST_PATH:/fixationws/fixation/by-nuit/{nuit}}
     fixation-approve-path: ${SCVD_FIXATION_APPROVE_PATH:/fixationws/fixation/{orderId}/approve}
     fixation-reject-path: ${SCVD_FIXATION_REJECT_PATH:/fixationws/fixation/{orderId}/reject}
-    basic-auth: ${SCVD_BASIC_AUTH:c2N2ZC1pbnBzOnNjdmRpbnBz}
+    basic-auth: ${SCVD_BASIC_AUTH:c2N2ZC1hcGk6c2N2ZGFwaQ==}
     username: ${SCVD_USERNAME:000000000}
     password: ${SCVD_PASSWORD:scvd2022}
 

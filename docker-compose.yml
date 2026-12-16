@@ -79,7 +79,7 @@ services:
       SCVD_MODE: ${SCVD_MODE:-real}
       SCVD_FIXATION_MODE: ${SCVD_FIXATION_MODE:-mock}
       SCVD_BASE_URL: ${SCVD_BASE_URL:-https://scvd-mobile-api.rsig.gov.mz/scvd/services/api/v1.0}
-      SCVD_BASIC_AUTH: ${SCVD_BASIC_AUTH:-c2N2ZC1pbnBzOnNjdmRpbnBz}
+      SCVD_BASIC_AUTH: ${SCVD_BASIC_AUTH:-c2N2ZC1hcGk6c2N2ZGFwaQ==}
       SCVD_USERNAME: ${SCVD_USERNAME:-000000000}
       SCVD_PASSWORD: ${SCVD_PASSWORD:-scvd2022}
       RABBITMQ_HOST: rabbitmq
