@@ -17,10 +17,10 @@ public class OpenApiConfig {
         return new OpenAPI()
                 .info(new Info()
                         .title("Banco Smart — Immutable Audit & Reporting API")
-                        .version("1.0.0")
+                        .version("1.0.0 (2026-12-16)")
                         .description("Trilha de auditoria imutável encadeada por SHA-256 (append-only), consumo assíncrono via RabbitMQ, "
                                 + "verificação criptográfica de integridade e exportação operacional em CSV.")
-                        .contact(new Contact().name("Equipa Técnica Banco Smart / KERKO").email("dev@bancosmart.co.mz")))
+                        .contact(new Contact().name("Cipriano Sagene").email("ciprianosagene@gmail.com")))
                 .addSecurityItem(new SecurityRequirement().addList("bearerAuth"))
                 .components(new Components().addSecuritySchemes("bearerAuth",
                         new SecurityScheme().type(SecurityScheme.Type.HTTP).scheme("bearer").bearerFormat("JWT")));

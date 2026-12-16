@@ -17,10 +17,10 @@ public class OpenApiConfig {
         return new OpenAPI()
                 .info(new Info()
                         .title("Banco Smart — FAE Web Approval & OTP API")
-                        .version("1.0.0")
+                        .version("1.0.0 (2026-12-16)")
                         .description("Jornada do Link Seguro Web App do FAE: 1.º validação biométrica facial obrigatória via SCVD, "
                                 + "apresentação dos pedidos submetidos no SCVD, e 2.º confirmação por código OTP (6 dígitos) para Aprovar ou Rejeitar.")
-                        .contact(new Contact().name("Equipa Técnica Banco Smart / KERKO").email("dev@bancosmart.co.mz")))
+                        .contact(new Contact().name("Cipriano Sagene").email("ciprianosagene@gmail.com")))
                 .addSecurityItem(new SecurityRequirement().addList("bearerAuth"))
                 .components(new Components().addSecuritySchemes("bearerAuth",
                         new SecurityScheme().type(SecurityScheme.Type.HTTP).scheme("bearer").bearerFormat("JWT")));

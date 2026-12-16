@@ -17,10 +17,10 @@ public class OpenApiConfig {
         return new OpenAPI()
                 .info(new Info()
                         .title("Banco Smart — Identity & SCVD Gateway API")
-                        .version("1.0.0")
+                        .version("1.0.0 (2026-12-16)")
                         .description("Integração oficial com o SCVD (CEDSIF, IP): OAuth2, consulta de FAE pelo NUIT, "
                                 + "validação biométrica facial remota (multipart/form-data) e gestão de pedidos de fixação no SCVD.")
-                        .contact(new Contact().name("Equipa Técnica Banco Smart / KERKO").email("dev@bancosmart.co.mz")))
+                        .contact(new Contact().name("Cipriano Sagene").email("ciprianosagene@gmail.com")))
                 .addSecurityItem(new SecurityRequirement().addList("bearerAuth"))
                 .components(new Components().addSecuritySchemes("bearerAuth",
                         new SecurityScheme()

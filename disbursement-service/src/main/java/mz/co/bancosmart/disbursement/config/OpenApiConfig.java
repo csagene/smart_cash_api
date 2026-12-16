@@ -17,10 +17,10 @@ public class OpenApiConfig {
         return new OpenAPI()
                 .info(new Info()
                         .title("Banco Smart — Multi-Channel Disbursement API")
-                        .version("1.0.0")
+                        .version("1.0.0 (2026-12-16)")
                         .description("Desembolso célere multi-canal (Conta Banco Smart, NIB Interbancário, M-Pesa, e-Mola, m-Kesh) "
                                 + "com Idempotency-Key e bloqueio antifraude de titularidade (NUIT do destinatário obrigatório igual ao NUIT do FAE).")
-                        .contact(new Contact().name("Equipa Técnica Banco Smart / KERKO").email("dev@bancosmart.co.mz")))
+                        .contact(new Contact().name("Cipriano Sagene").email("ciprianosagene@gmail.com")))
                 .addSecurityItem(new SecurityRequirement().addList("bearerAuth"))
                 .components(new Components().addSecuritySchemes("bearerAuth",
                         new SecurityScheme().type(SecurityScheme.Type.HTTP).scheme("bearer").bearerFormat("JWT")));

@@ -17,10 +17,10 @@ public class OpenApiConfig {
         return new OpenAPI()
                 .info(new Info()
                         .title("Banco Smart — Support Agent Management API")
-                        .version("1.0.0")
+                        .version("1.0.0 (2026-12-16)")
                         .description("Gestão de Agentes de Suporte externos com contrato temporário (TTL), "
                                 + "Device Binding (vinculação de dispositivo), login Modo Agente e revogação imediata em 1 clique.")
-                        .contact(new Contact().name("Equipa Técnica Banco Smart / KERKO").email("dev@bancosmart.co.mz")))
+                        .contact(new Contact().name("Cipriano Sagene").email("ciprianosagene@gmail.com")))
                 .addSecurityItem(new SecurityRequirement().addList("bearerAuth"))
                 .components(new Components().addSecuritySchemes("bearerAuth",
                         new SecurityScheme().type(SecurityScheme.Type.HTTP).scheme("bearer").bearerFormat("JWT")));

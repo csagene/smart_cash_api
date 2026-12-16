@@ -17,10 +17,10 @@ public class OpenApiConfig {
         return new OpenAPI()
                 .info(new Info()
                         .title("Banco Smart — Credit Orchestrator, GED & AML/KYC API")
-                        .version("1.0.0")
+                        .version("1.0.0 (2026-12-16)")
                         .description("Simulador parametrizável de crédito consignado FAE, submissão de pedidos de fixação ao SCVD, "
                                 + "triagem obrigatória AML/KYC e encaminhamento documental (BI, NUIT, Declarações) para o GED do Banco Smart.")
-                        .contact(new Contact().name("Equipa Técnica Banco Smart / KERKO").email("dev@bancosmart.co.mz")))
+                        .contact(new Contact().name("Cipriano Sagene").email("ciprianosagene@gmail.com")))
                 .addSecurityItem(new SecurityRequirement().addList("bearerAuth"))
                 .components(new Components().addSecuritySchemes("bearerAuth",
                         new SecurityScheme().type(SecurityScheme.Type.HTTP).scheme("bearer").bearerFormat("JWT")));
