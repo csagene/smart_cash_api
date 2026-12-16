@@ -102,11 +102,14 @@ public class WebApprovalOtpController {
         integrationClient.publishAudit("WEB_LINK_BIOMETRICS_VERIFIED", session.getFaeNuit(),
                 session.getApplicationId(), "Biometria SCVD confirmada no link seguro do FAE.");
 
-        return ResponseEntity.ok(ApiResponse.ok("Biometria SCVD confirmada. Pedido de fixação desbloqueado.", Map.of(
+        var scvdOrders = integrationClient.fetchFixationOrdersFromScvd(session.getFaeNuit());
+
+        return ResponseEntity.ok(ApiResponse.ok("Biometria SCVD confirmada. Pedidos de fixação carregados do SCVD.", Map.of(
                 "token", token,
                 "applicationId", session.getApplicationId(),
                 "institution", "Banco Smart",
-                "status", session.getFinalStatus()
+                "status", session.getFinalStatus(),
+                "scvdFixationOrders", scvdOrders
         )));
     }
 
@@ -161,9 +164,10 @@ public class WebApprovalOtpController {
         session.setUpdatedAt(Instant.now());
         repository.save(session);
 
+        integrationClient.sendDecisionToScvd(session.getApplicationId(), decision, session.getFaeNuit());
         integrationClient.notifyCreditOrchestrator(session.getApplicationId(), decision, token);
         integrationClient.publishAudit("WEB_LINK_OTP_CONFIRMED", session.getFaeNuit(),
-                session.getApplicationId(), "Decisão FAE confirmada via Biometria SCVD + OTP: " + finalStatus);
+                session.getApplicationId(), "Decisão FAE enviada ao SCVD via Biometria + OTP e gravada no histórico: " + finalStatus);
 
         return ResponseEntity.ok(ApiResponse.ok("Decisão confirmada via Biometria + OTP.", Map.of(
                 "token", token,

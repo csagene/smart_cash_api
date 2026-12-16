@@ -3,6 +3,9 @@ package mz.co.bancosmart.identity.controller;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import mz.co.bancosmart.common.dto.ApiResponse;
+import mz.co.bancosmart.common.dto.ScvdFixationDecisionRequest;
+import mz.co.bancosmart.common.dto.ScvdFixationOrderDto;
+import mz.co.bancosmart.common.dto.ScvdFixationSubmitRequest;
 import mz.co.bancosmart.common.security.SimpleJwtUtil;
 import mz.co.bancosmart.identity.adapter.CedsifGatewayAdapter;
 import mz.co.bancosmart.identity.messaging.IdentityAuditPublisher;
@@ -15,6 +18,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -176,5 +180,41 @@ public class IdentityScvdController {
                 scvd.rawScvdResponse()
         );
         return ResponseEntity.ok(ApiResponse.ok("Identidade biométrica validada pelo SCVD.", profile));
+    }
+
+    /**
+     * Submete um pedido de fixação directamente no SCVD (fonte de verdade).
+     */
+    @PostMapping("/scvd/fixations")
+    public ResponseEntity<ApiResponse<ScvdFixationOrderDto>> submitFixationToScvd(
+            @Valid @RequestBody ScvdFixationSubmitRequest req) {
+        ScvdFixationOrderDto order = cedsifAdapter.submitFixationOrder(req);
+        auditPublisher.publish("SCVD_FIXATION_SUBMITTED",
+                req.agentCode() != null ? req.agentCode() : req.nuit(),
+                req.agentCode() != null ? "ROLE_SUPPORT_AGENT" : "ROLE_FAE",
+                req.nuit(), "Pedido de fixação submetido no SCVD: " + order.scvdOrderId());
+        return ResponseEntity.ok(ApiResponse.ok("Pedido de fixação submetido no SCVD.", order));
+    }
+
+    /**
+     * Lista os pedidos de fixação directamente da fonte de verdade (SCVD) para apresentação ao FAE.
+     */
+    @GetMapping("/scvd/fixations/{nuit}")
+    public ResponseEntity<ApiResponse<List<ScvdFixationOrderDto>>> listFixationsFromScvd(@PathVariable String nuit) {
+        List<ScvdFixationOrderDto> orders = cedsifAdapter.listFixationOrdersByNuit(nuit);
+        return ResponseEntity.ok(ApiResponse.ok("Pedidos de fixação obtidos do SCVD.", orders));
+    }
+
+    /**
+     * Envia a decisão (APPROVE / REJECT) directamente ao SCVD após validação Biométrica + OTP.
+     */
+    @PostMapping("/scvd/fixations/{scvdOrderId}/decision")
+    public ResponseEntity<ApiResponse<ScvdFixationOrderDto>> decideFixationInScvd(
+            @PathVariable String scvdOrderId,
+            @Valid @RequestBody ScvdFixationDecisionRequest req) {
+        ScvdFixationOrderDto updated = cedsifAdapter.decideFixationOrder(scvdOrderId, req);
+        auditPublisher.publish("SCVD_FIXATION_DECIDED", req.nuit(), "ROLE_FAE", req.nuit(),
+                "Decisão enviada ao SCVD para " + scvdOrderId + ": " + updated.status());
+        return ResponseEntity.ok(ApiResponse.ok("Decisão processada pelo SCVD.", updated));
     }
 }

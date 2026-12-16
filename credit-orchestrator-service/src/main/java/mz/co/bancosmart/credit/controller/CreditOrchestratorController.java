@@ -8,6 +8,7 @@ import mz.co.bancosmart.common.dto.ApiResponse;
 import mz.co.bancosmart.common.dto.CreateApprovalSessionRequest;
 import mz.co.bancosmart.common.dto.DisbursedCallbackRequest;
 import mz.co.bancosmart.common.dto.FaeDecisionCallbackRequest;
+import mz.co.bancosmart.common.dto.ScvdFixationSubmitRequest;
 import mz.co.bancosmart.common.enums.CreditApplicationStatus;
 import mz.co.bancosmart.common.enums.DisbursementChannel;
 import mz.co.bancosmart.common.security.RbacHelper;
@@ -164,6 +165,11 @@ public class CreditOrchestratorController {
         BigDecimal installment = computeInstallment(req.requestedAmountMzn(), rates.getAnnualRatePercent(), req.termMonths());
         boolean requiresGuarantee = req.requestedAmountMzn().compareTo(rates.getPhysicalGuaranteeThreshold()) > 0;
 
+        String scvdOrderRef = integrationClient.submitFixationToScvd(new ScvdFixationSubmitRequest(
+                req.nuit(), req.requestedAmountMzn(), req.termMonths(),
+                installment, "BANCO_SMART", req.agentCode()
+        ));
+
         CreditApplicationEntity entity = new CreditApplicationEntity();
         entity.setApplicationId("BS-2026-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase());
         entity.setIdempotencyKey(idempotencyKey);
@@ -175,7 +181,7 @@ public class CreditOrchestratorController {
         entity.setDisbursementChannel(req.disbursementChannel());
         entity.setDestinationReference(req.destinationAccountOrPhone());
         entity.setAgentCode(req.agentCode());
-        entity.setMrfReference("MRF-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
+        entity.setMrfReference(scvdOrderRef);
         entity.setWebApprovalToken(UUID.randomUUID().toString());
         entity.setRequiresPhysicalGuarantee(requiresGuarantee);
         entity.setStatus(CreditApplicationStatus.AWAITING_FAE_WEB_APPROVAL);

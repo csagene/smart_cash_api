@@ -1,9 +1,13 @@
 package mz.co.bancosmart.identity.adapter;
 
+import mz.co.bancosmart.common.dto.ScvdFixationDecisionRequest;
+import mz.co.bancosmart.common.dto.ScvdFixationOrderDto;
+import mz.co.bancosmart.common.dto.ScvdFixationSubmitRequest;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -12,6 +16,8 @@ import java.util.Map;
 @Component
 @ConditionalOnProperty(name = "bancosmart.scvd.mode", havingValue = "mock")
 public class MockCedsifGatewayAdapter implements CedsifGatewayAdapter {
+
+    private final InMemoryScvdFixationStore fixationStore = new InMemoryScvdFixationStore();
 
     @Override
     public PublicEmployeeResult findPublicEmployeeByNuit(String nuit) {
@@ -42,5 +48,20 @@ public class MockCedsifGatewayAdapter implements CedsifGatewayAdapter {
                 "Validação biométrica confirmada pelo SCVD (mock).",
                 Map.of("valid", true, "nuit", nuit, "score", 98.6)
         );
+    }
+
+    @Override
+    public ScvdFixationOrderDto submitFixationOrder(ScvdFixationSubmitRequest request) {
+        return fixationStore.submit(request);
+    }
+
+    @Override
+    public List<ScvdFixationOrderDto> listFixationOrdersByNuit(String nuit) {
+        return fixationStore.listByNuit(nuit);
+    }
+
+    @Override
+    public ScvdFixationOrderDto decideFixationOrder(String scvdOrderId, ScvdFixationDecisionRequest request) {
+        return fixationStore.decide(scvdOrderId, request);
     }
 }

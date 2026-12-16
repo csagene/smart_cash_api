@@ -41,8 +41,13 @@ Arquitetura **API-First em Microsserviços** construída em **Java 21 LTS + Spri
 
 | Variável de Ambiente | Valor Padrão (Dev) | Descrição |
 | :--- | :--- | :--- |
-| `SCVD_MODE` | `real` | `real` chama os endpoints oficiais do SCVD; `mock` usa simulador offline para testes sem rede |
+| `SCVD_MODE` | `real` | `real` chama os endpoints oficiais do SCVD (Auth, Lookup FAE, Biometria); `mock` usa simulador offline |
+| `SCVD_FIXATION_MODE` | `mock` | `mock` simula submissão/listagem/aprovação/rejeição de fixações no SCVD até termos os curls oficiais; mudar para `real` quando disponíveis |
 | `SCVD_BASE_URL` | `https://scvd-mobile-api.rsig.gov.mz/scvd/services/api/v1.0` | URL base da API do SCVD |
+| `SCVD_FIXATION_SUBMIT_PATH` | `/fixationws/fixation/submit` | Caminho configurável no SCVD para submeter pedido de fixação |
+| `SCVD_FIXATION_LIST_PATH` | `/fixationws/fixation/by-nuit/{nuit}` | Caminho configurável no SCVD para listar pedidos submetidos de um FAE |
+| `SCVD_FIXATION_APPROVE_PATH` | `/fixationws/fixation/{orderId}/approve` | Caminho configurável no SCVD para aprovar pedido de fixação |
+| `SCVD_FIXATION_REJECT_PATH` | `/fixationws/fixation/{orderId}/reject` | Caminho configurável no SCVD para rejeitar pedido de fixação |
 | `SCVD_BASIC_AUTH` | `c2N2ZC1pbnBzOnNjdmRpbnBz` | Credencial Base64 (`client_id:client_secret`) para `SCVD-AUTH` |
 | `SCVD_USERNAME` | `000000000` | Utilizador OAuth2 (`grant_type=password`) no `SCVD-AUTH` |
 | `SCVD_PASSWORD` | `scvd2022` | Password OAuth2 no `SCVD-AUTH` |

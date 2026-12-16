@@ -1,6 +1,9 @@
 package mz.co.bancosmart.identity;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import mz.co.bancosmart.common.dto.ScvdFixationDecisionRequest;
+import mz.co.bancosmart.common.dto.ScvdFixationOrderDto;
+import mz.co.bancosmart.common.dto.ScvdFixationSubmitRequest;
 import mz.co.bancosmart.identity.adapter.CedsifGatewayAdapter;
 import mz.co.bancosmart.identity.adapter.RealScvdGatewayAdapter;
 import mz.co.bancosmart.identity.config.ScvdProperties;
@@ -10,6 +13,9 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
+
+import java.math.BigDecimal;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.*;
@@ -55,6 +61,72 @@ class RealScvdGatewayAdapterTests {
                 "100379120", "fake-jpeg-bytes".getBytes(), "selfie.jpg");
         assertThat(bio.validatedByScvd()).isTrue();
         assertThat(bio.score()).isEqualTo(99.1);
+
+        server.verify();
+    }
+
+    @Test
+    void shouldManageFixationOrdersInMockModeUntilRealScvdCurlsArrive() {
+        ScvdProperties props = new ScvdProperties();
+        props.setFixationMode("mock");
+        RealScvdGatewayAdapter adapter = new RealScvdGatewayAdapter(RestClient.builder(), props, new ObjectMapper());
+
+        ScvdFixationOrderDto created = adapter.submitFixationOrder(new ScvdFixationSubmitRequest(
+                "100379120", new BigDecimal("250000.00"), 36, new BigDecimal("9800.00"), "BANCO_SMART", "AGT-01"
+        ));
+        assertThat(created.scvdOrderId()).startsWith("SCVD-FIX-");
+        assertThat(created.status()).isEqualTo("PENDING_FAE_APPROVAL");
+
+        List<ScvdFixationOrderDto> listed = adapter.listFixationOrdersByNuit("100379120");
+        assertThat(listed).hasSize(1);
+        assertThat(listed.get(0).scvdOrderId()).isEqualTo(created.scvdOrderId());
+
+        ScvdFixationOrderDto approved = adapter.decideFixationOrder(
+                created.scvdOrderId(),
+                new ScvdFixationDecisionRequest("APPROVE", "100379120", true, "OTP confirmado")
+        );
+        assertThat(approved.status()).isEqualTo("APPROVED_BY_FAE");
+    }
+
+    @Test
+    void shouldCallRealScvdFixationEndpointsWhenFixationModeIsReal() {
+        ScvdProperties props = new ScvdProperties();
+        props.setFixationMode("real");
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+
+        server.expect(requestTo("https://scvd-mobile-api.rsig.gov.mz/scvd/services/api/v1.0/authws/oauth/token"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess("{\"access_token\":\"scvd-fix-token\",\"expires_in\":3600}", MediaType.APPLICATION_JSON));
+
+        server.expect(requestTo("https://scvd-mobile-api.rsig.gov.mz/scvd/services/api/v1.0/fixationws/fixation/submit"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer scvd-fix-token"))
+                .andRespond(withSuccess("{\"orderId\":\"SCVD-REAL-001\",\"nuit\":\"100379120\",\"status\":\"PENDING_FAE_APPROVAL\"}", MediaType.APPLICATION_JSON));
+
+        server.expect(requestTo("https://scvd-mobile-api.rsig.gov.mz/scvd/services/api/v1.0/fixationws/fixation/by-nuit/100379120"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer scvd-fix-token"))
+                .andRespond(withSuccess("[{\"orderId\":\"SCVD-REAL-001\",\"nuit\":\"100379120\",\"status\":\"PENDING_FAE_APPROVAL\"}]", MediaType.APPLICATION_JSON));
+
+        server.expect(requestTo("https://scvd-mobile-api.rsig.gov.mz/scvd/services/api/v1.0/fixationws/fixation/SCVD-REAL-001/approve"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer scvd-fix-token"))
+                .andRespond(withSuccess("{\"orderId\":\"SCVD-REAL-001\",\"nuit\":\"100379120\",\"status\":\"APPROVED_BY_FAE\"}", MediaType.APPLICATION_JSON));
+
+        RealScvdGatewayAdapter adapter = new RealScvdGatewayAdapter(builder, props, new ObjectMapper());
+
+        ScvdFixationOrderDto created = adapter.submitFixationOrder(new ScvdFixationSubmitRequest(
+                "100379120", new BigDecimal("250000.00"), 36, new BigDecimal("9800.00"), "BANCO_SMART", "AGT-01"
+        ));
+        assertThat(created.scvdOrderId()).isEqualTo("SCVD-REAL-001");
+
+        List<ScvdFixationOrderDto> orders = adapter.listFixationOrdersByNuit("100379120");
+        assertThat(orders).hasSize(1);
+
+        ScvdFixationOrderDto approved = adapter.decideFixationOrder(
+                "SCVD-REAL-001", new ScvdFixationDecisionRequest("APPROVE", "100379120", true, "OK"));
+        assertThat(approved.status()).isEqualTo("APPROVED_BY_FAE");
 
         server.verify();
     }

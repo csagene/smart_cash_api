@@ -27,10 +27,15 @@ bancosmart:
     jwt-secret: ${JWT_SECRET:BancoSmart-Credit-FAE-2026-SuperSecret-HMAC256-Key!!}
   scvd:
     mode: ${SCVD_MODE:real}
+    fixation-mode: ${SCVD_FIXATION_MODE:mock}
     base-url: ${SCVD_BASE_URL:https://scvd-mobile-api.rsig.gov.mz/scvd/services/api/v1.0}
     auth-path: /authws/oauth/token
     biometric-validate-path: /biometricws/biometric/validate-document
     public-employee-path: /pews/sngrhpublicemployee/findPublicEmployeeDetailsAssignmentByNuit/{nuit}
+    fixation-submit-path: ${SCVD_FIXATION_SUBMIT_PATH:/fixationws/fixation/submit}
+    fixation-list-by-nuit-path: ${SCVD_FIXATION_LIST_PATH:/fixationws/fixation/by-nuit/{nuit}}
+    fixation-approve-path: ${SCVD_FIXATION_APPROVE_PATH:/fixationws/fixation/{orderId}/approve}
+    fixation-reject-path: ${SCVD_FIXATION_REJECT_PATH:/fixationws/fixation/{orderId}/reject}
     basic-auth: ${SCVD_BASIC_AUTH:c2N2ZC1pbnBzOnNjdmRpbnBz}
     username: ${SCVD_USERNAME:000000000}
     password: ${SCVD_PASSWORD:scvd2022}

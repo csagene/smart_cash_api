@@ -77,6 +77,7 @@ services:
       - "8081:8081"
     environment:
       SCVD_MODE: ${SCVD_MODE:-real}
+      SCVD_FIXATION_MODE: ${SCVD_FIXATION_MODE:-mock}
       SCVD_BASE_URL: ${SCVD_BASE_URL:-https://scvd-mobile-api.rsig.gov.mz/scvd/services/api/v1.0}
       SCVD_BASIC_AUTH: ${SCVD_BASIC_AUTH:-c2N2ZC1pbnBzOnNjdmRpbnBz}
       SCVD_USERNAME: ${SCVD_USERNAME:-000000000}
@@ -128,6 +129,7 @@ services:
       RABBITMQ_ENABLED: "true"
       RABBIT_AUTOCONFIG_EXCLUDE: ""
       REMOTE_CALLS_ENABLED: "true"
+      IDENTITY_SERVICE_URL: http://identity-scvd-service:8081
       APPROVAL_SERVICE_URL: http://web-approval-otp-service:8084
       ENFORCE_RBAC: "true"
     depends_on:

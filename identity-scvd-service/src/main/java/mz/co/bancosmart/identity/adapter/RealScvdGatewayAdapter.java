@@ -5,6 +5,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.retry.annotation.Retry;
+import mz.co.bancosmart.common.dto.ScvdFixationDecisionRequest;
+import mz.co.bancosmart.common.dto.ScvdFixationOrderDto;
+import mz.co.bancosmart.common.dto.ScvdFixationSubmitRequest;
 import mz.co.bancosmart.identity.config.ScvdProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,14 +24,19 @@ import org.springframework.web.client.RestClientResponseException;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 
 /**
- * Adaptador oficial HTTP/OAuth2 para os 3 endpoints do SCVD (CEDSIF, IP):
- * 1. POST /authws/oauth/token (OAuth2 password grant + Basic Auth, com cache de token)
- * 2. GET  /pews/sngrhpublicemployee/findPublicEmployeeDetailsAssignmentByNuit/{nuit}
- * 3. POST /biometricws/biometric/validate-document (multipart/form-data: File + Document JSON)
+ * Adaptador oficial HTTP/OAuth2 para o SCVD (CEDSIF, IP):
+ * - Endpoints já confirmados (mode=real):
+ *   1. POST /authws/oauth/token (OAuth2 password grant + Basic Auth, com cache de token)
+ *   2. GET  /pews/sngrhpublicemployee/findPublicEmployeeDetailsAssignmentByNuit/{nuit}
+ *   3. POST /biometricws/biometric/validate-document (multipart/form-data: File + Document JSON)
+ * - Endpoints de Pedidos de Fixação (fixationMode=mock por defeito até recebermos os curls oficiais;
+ *   ao mudar para fixationMode=real, chama directamente os caminhos configurados em ScvdProperties).
  */
 @Component
 @ConditionalOnProperty(name = "bancosmart.scvd.mode", havingValue = "real", matchIfMissing = true)
@@ -39,6 +47,7 @@ public class RealScvdGatewayAdapter implements CedsifGatewayAdapter {
     private final RestClient restClient;
     private final ScvdProperties props;
     private final ObjectMapper objectMapper;
+    private final InMemoryScvdFixationStore mockFixationStore = new InMemoryScvdFixationStore();
 
     private volatile String cachedAccessToken;
     private volatile Instant tokenExpiresAt = Instant.EPOCH;
@@ -189,6 +198,100 @@ public class RealScvdGatewayAdapter implements CedsifGatewayAdapter {
             }
             throw ex;
         }
+    }
+
+    @Override
+    @CircuitBreaker(name = "scvd")
+    @Retry(name = "scvd")
+    public ScvdFixationOrderDto submitFixationOrder(ScvdFixationSubmitRequest request) {
+        if (!"real".equalsIgnoreCase(props.getFixationMode())) {
+            return mockFixationStore.submit(request);
+        }
+        String bearer = getAccessToken();
+        JsonNode response = restClient.post()
+                .uri(props.getFixationSubmitPath())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearer)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(request)
+                .retrieve()
+                .body(JsonNode.class);
+        return parseFixationOrder(response, request.nuit(), request.requestedAmountMzn(),
+                request.termMonths(), request.monthlyInstallmentMzn(), "PENDING_FAE_APPROVAL");
+    }
+
+    @Override
+    @CircuitBreaker(name = "scvd")
+    @Retry(name = "scvd")
+    public List<ScvdFixationOrderDto> listFixationOrdersByNuit(String nuit) {
+        if (!"real".equalsIgnoreCase(props.getFixationMode())) {
+            return mockFixationStore.listByNuit(nuit);
+        }
+        String bearer = getAccessToken();
+        JsonNode response = restClient.get()
+                .uri(props.getFixationListByNuitPath(), nuit)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearer)
+                .accept(MediaType.APPLICATION_JSON)
+                .retrieve()
+                .body(JsonNode.class);
+
+        if (response == null) return List.of();
+        JsonNode arrayNode = response.isArray() ? response
+                : (response.has("data") && response.get("data").isArray() ? response.get("data") : null);
+        if (arrayNode == null) return List.of();
+
+        List<ScvdFixationOrderDto> result = new ArrayList<>();
+        for (JsonNode item : arrayNode) {
+            result.add(parseFixationOrder(item, nuit, null, 0, null, "PENDING_FAE_APPROVAL"));
+        }
+        return result;
+    }
+
+    @Override
+    @CircuitBreaker(name = "scvd")
+    @Retry(name = "scvd")
+    public ScvdFixationOrderDto decideFixationOrder(String scvdOrderId, ScvdFixationDecisionRequest request) {
+        if (!"real".equalsIgnoreCase(props.getFixationMode())) {
+            return mockFixationStore.decide(scvdOrderId, request);
+        }
+        String bearer = getAccessToken();
+        boolean isApprove = "APPROVE".equalsIgnoreCase(request.decision());
+        String path = isApprove ? props.getFixationApprovePath() : props.getFixationRejectPath();
+
+        JsonNode response = restClient.post()
+                .uri(path, scvdOrderId)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearer)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(request)
+                .retrieve()
+                .body(JsonNode.class);
+
+        return parseFixationOrder(response, request.nuit(), null, 0, null,
+                isApprove ? "APPROVED_BY_FAE" : "REJECTED_BY_FAE");
+    }
+
+    private ScvdFixationOrderDto parseFixationOrder(JsonNode node, String fallbackNuit,
+                                                    BigDecimal fallbackAmount, int fallbackTerm,
+                                                    BigDecimal fallbackInstallment, String fallbackStatus) {
+        JsonNode data = (node != null && node.has("data") && node.get("data").isObject()) ? node.get("data") : node;
+        String orderId = firstText(data, "scvdOrderId", "orderId", "id", "reference", "code");
+        String nuit = firstText(data, "nuit", "employeeNuit");
+        String institution = firstText(data, "institutionName", "bankName", "institution");
+        BigDecimal amount = firstDecimal(data, "requestedAmountMzn", "amount", "montante");
+        BigDecimal installment = firstDecimal(data, "monthlyInstallmentMzn", "installment", "prestacao");
+        int term = (data != null && data.hasNonNull("termMonths")) ? data.get("termMonths").asInt(fallbackTerm) : fallbackTerm;
+        String status = firstText(data, "status", "state", "estado");
+
+        return new ScvdFixationOrderDto(
+                orderId.isBlank() ? "SCVD-UNKNOWN" : orderId,
+                nuit.isBlank() ? fallbackNuit : nuit,
+                institution.isBlank() ? "Banco Smart" : institution,
+                amount.compareTo(BigDecimal.ZERO) > 0 ? amount : fallbackAmount,
+                term,
+                installment.compareTo(BigDecimal.ZERO) > 0 ? installment : fallbackInstallment,
+                status.isBlank() ? fallbackStatus : status,
+                Instant.now(),
+                toMap(node)
+        );
     }
 
     private String firstText(JsonNode node, String... fields) {

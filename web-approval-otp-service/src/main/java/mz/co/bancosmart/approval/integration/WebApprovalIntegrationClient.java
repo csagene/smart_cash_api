@@ -2,8 +2,11 @@ package mz.co.bancosmart.approval.integration;
 
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.retry.annotation.Retry;
+import mz.co.bancosmart.common.dto.ApiResponse;
 import mz.co.bancosmart.common.dto.AuditEventDto;
 import mz.co.bancosmart.common.dto.FaeDecisionCallbackRequest;
+import mz.co.bancosmart.common.dto.ScvdFixationDecisionRequest;
+import mz.co.bancosmart.common.dto.ScvdFixationOrderDto;
 import mz.co.bancosmart.common.messaging.RabbitConstants;
 import mz.co.bancosmart.common.security.RbacHelper;
 import org.slf4j.Logger;
@@ -15,11 +18,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 
 @Component
@@ -74,6 +79,51 @@ public class WebApprovalIntegrationClient {
         }
     }
 
+    /**
+     * Busca os pedidos de fixação submetidos directamente da fonte de verdade (SCVD).
+     */
+    @CircuitBreaker(name = "identityService", fallbackMethod = "fetchOrdersFallback")
+    @Retry(name = "identityService")
+    public List<ScvdFixationOrderDto> fetchFixationOrdersFromScvd(String nuit) {
+        if (!remoteCallsEnabled) {
+            return List.of();
+        }
+        ApiResponse<List<ScvdFixationOrderDto>> res = identityRestClient.get()
+                .uri("/api/v1/identity/scvd/fixations/{nuit}", nuit)
+                .header(RbacHelper.HEADER_INTERNAL_KEY, internalKey)
+                .retrieve()
+                .body(new ParameterizedTypeReference<>() {});
+        return (res != null && res.data() != null) ? res.data() : List.of();
+    }
+
+    public List<ScvdFixationOrderDto> fetchOrdersFallback(String nuit, Throwable ex) {
+        log.warn("Fallback ao consultar pedidos SCVD para NUIT {}: {}", nuit, ex.getMessage());
+        return List.of();
+    }
+
+    /**
+     * Envia a decisão (APPROVE / REJECT) directamente ao SCVD após validação Biométrica + OTP.
+     */
+    @CircuitBreaker(name = "identityService", fallbackMethod = "sendDecisionToScvdFallback")
+    @Retry(name = "identityService")
+    public void sendDecisionToScvd(String scvdOrderId, String decision, String nuit) {
+        if (!remoteCallsEnabled) {
+            return;
+        }
+        identityRestClient.post()
+                .uri("/api/v1/identity/scvd/fixations/{scvdOrderId}/decision", scvdOrderId)
+                .header(RbacHelper.HEADER_INTERNAL_KEY, internalKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(new ScvdFixationDecisionRequest(decision, nuit, true, "Decisão FAE confirmada via Biometria SCVD + OTP"))
+                .retrieve()
+                .toBodilessEntity();
+        log.info("Decisão ({}) enviada directamente ao SCVD para pedido {}", decision, scvdOrderId);
+    }
+
+    public void sendDecisionToScvdFallback(String scvdOrderId, String decision, String nuit, Throwable ex) {
+        log.warn("Fallback ao enviar decisão {} ao SCVD para {}: {}", decision, scvdOrderId, ex.getMessage());
+    }
+
     @CircuitBreaker(name = "creditService", fallbackMethod = "notifyDecisionFallback")
     @Retry(name = "creditService")
     public void notifyCreditOrchestrator(String applicationId, String decision, String webToken) {
@@ -87,11 +137,11 @@ public class WebApprovalIntegrationClient {
                 .body(new FaeDecisionCallbackRequest(decision, webToken))
                 .retrieve()
                 .toBodilessEntity();
-        log.info("Decisão do FAE ({}) notificada ao credit-orchestrator-service para {}", decision, applicationId);
+        log.info("Histórico local actualizado no credit-orchestrator-service para {}: {}", applicationId, decision);
     }
 
     public void notifyDecisionFallback(String applicationId, String decision, String webToken, Throwable ex) {
-        log.warn("Fallback ao notificar credit-orchestrator para {}: {}", applicationId, ex.getMessage());
+        log.warn("Fallback ao actualizar histórico no credit-orchestrator para {}: {}", applicationId, ex.getMessage());
     }
 
     public void publishAudit(String action, String faeNuit, String applicationId, String summary) {

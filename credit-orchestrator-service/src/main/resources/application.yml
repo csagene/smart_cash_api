@@ -31,6 +31,7 @@ bancosmart:
   integration:
     remote-calls-enabled: ${REMOTE_CALLS_ENABLED:false}
   services:
+    identity-url: ${IDENTITY_SERVICE_URL:http://localhost:8081}
     approval-url: ${APPROVAL_SERVICE_URL:http://localhost:8084}
   security:
     enforce-rbac: ${ENFORCE_RBAC:false}

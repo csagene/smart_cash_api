@@ -2,8 +2,11 @@ package mz.co.bancosmart.credit.integration;
 
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.retry.annotation.Retry;
+import mz.co.bancosmart.common.dto.ApiResponse;
 import mz.co.bancosmart.common.dto.AuditEventDto;
 import mz.co.bancosmart.common.dto.CreateApprovalSessionRequest;
+import mz.co.bancosmart.common.dto.ScvdFixationOrderDto;
+import mz.co.bancosmart.common.dto.ScvdFixationSubmitRequest;
 import mz.co.bancosmart.common.messaging.RabbitConstants;
 import mz.co.bancosmart.common.security.RbacHelper;
 import org.slf4j.Logger;
@@ -15,17 +18,20 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 import java.time.Instant;
+import java.util.UUID;
 
 @Component
 public class CreditIntegrationClient {
 
     private static final Logger log = LoggerFactory.getLogger(CreditIntegrationClient.class);
 
+    private final RestClient identityRestClient;
     private final RestClient approvalRestClient;
     private final RabbitTemplate rabbitTemplate;
 
@@ -40,10 +46,41 @@ public class CreditIntegrationClient {
 
     public CreditIntegrationClient(
             RestClient.Builder builder,
+            @Value("${bancosmart.services.identity-url:http://localhost:8081}") String identityUrl,
             @Value("${bancosmart.services.approval-url:http://localhost:8084}") String approvalUrl,
             @Autowired(required = false) RabbitTemplate rabbitTemplate) {
+        this.identityRestClient = builder.baseUrl(identityUrl).build();
         this.approvalRestClient = builder.baseUrl(approvalUrl).build();
         this.rabbitTemplate = rabbitTemplate;
+    }
+
+    /**
+     * Submete o pedido de fixação directamente no SCVD (fonte de verdade) via identity-scvd-service
+     * e devolve a referência oficial SCVD para gravação no nosso histórico local.
+     */
+    @CircuitBreaker(name = "scvdService", fallbackMethod = "submitFixationToScvdFallback")
+    @Retry(name = "scvdService")
+    public String submitFixationToScvd(ScvdFixationSubmitRequest request) {
+        if (!remoteCallsEnabled) {
+            return "SCVD-FIX-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+        }
+        ApiResponse<ScvdFixationOrderDto> res = identityRestClient.post()
+                .uri("/api/v1/identity/scvd/fixations")
+                .header(RbacHelper.HEADER_INTERNAL_KEY, internalKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(request)
+                .retrieve()
+                .body(new ParameterizedTypeReference<>() {});
+        if (res != null && res.data() != null && res.data().scvdOrderId() != null) {
+            log.info("Pedido de fixação registado no SCVD com referência {}", res.data().scvdOrderId());
+            return res.data().scvdOrderId();
+        }
+        return "SCVD-FIX-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+    }
+
+    public String submitFixationToScvdFallback(ScvdFixationSubmitRequest request, Throwable ex) {
+        log.warn("Fallback ao submeter fixação no SCVD para NUIT {}: {}", request.nuit(), ex.getMessage());
+        return "SCVD-PEND-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
     }
 
     @CircuitBreaker(name = "approvalService", fallbackMethod = "registerApprovalFallback")
