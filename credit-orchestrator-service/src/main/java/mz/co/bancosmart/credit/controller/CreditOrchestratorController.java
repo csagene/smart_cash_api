@@ -4,6 +4,8 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import mz.co.bancosmart.common.dto.AmlKycScreenRequest;
+import mz.co.bancosmart.common.dto.AmlKycScreenResult;
 import mz.co.bancosmart.common.dto.ApiResponse;
 import mz.co.bancosmart.common.dto.CreateApprovalSessionRequest;
 import mz.co.bancosmart.common.dto.DisbursedCallbackRequest;
@@ -12,9 +14,12 @@ import mz.co.bancosmart.common.dto.ScvdFixationSubmitRequest;
 import mz.co.bancosmart.common.enums.CreditApplicationStatus;
 import mz.co.bancosmart.common.enums.DisbursementChannel;
 import mz.co.bancosmart.common.security.RbacHelper;
+import mz.co.bancosmart.credit.domain.AmlKycScreeningEntity;
 import mz.co.bancosmart.credit.domain.CreditApplicationEntity;
 import mz.co.bancosmart.credit.domain.RateParameterEntity;
+import mz.co.bancosmart.credit.integration.BankEcosystemAdapter;
 import mz.co.bancosmart.credit.integration.CreditIntegrationClient;
+import mz.co.bancosmart.credit.repository.AmlKycScreeningRepository;
 import mz.co.bancosmart.credit.repository.CreditApplicationRepository;
 import mz.co.bancosmart.credit.repository.RateParameterRepository;
 import org.springframework.beans.factory.annotation.Value;
@@ -35,6 +40,8 @@ public class CreditOrchestratorController {
     private final CreditApplicationRepository creditRepo;
     private final RateParameterRepository rateRepo;
     private final CreditIntegrationClient integrationClient;
+    private final BankEcosystemAdapter bankAdapter;
+    private final AmlKycScreeningRepository amlRepo;
 
     @Value("${bancosmart.security.enforce-rbac:false}")
     private boolean enforceRbac;
@@ -44,10 +51,14 @@ public class CreditOrchestratorController {
 
     public CreditOrchestratorController(CreditApplicationRepository creditRepo,
                                         RateParameterRepository rateRepo,
-                                        CreditIntegrationClient integrationClient) {
+                                        CreditIntegrationClient integrationClient,
+                                        BankEcosystemAdapter bankAdapter,
+                                        AmlKycScreeningRepository amlRepo) {
         this.creditRepo = creditRepo;
         this.rateRepo = rateRepo;
         this.integrationClient = integrationClient;
+        this.bankAdapter = bankAdapter;
+        this.amlRepo = amlRepo;
     }
 
     public record SimulationRequest(
@@ -161,6 +172,33 @@ public class CreditOrchestratorController {
             }
         }
 
+        // Triagem obrigatória AML/KYC no ecossistema do Banco Smart antes de avançar para fixação
+        String generatedAppId = "BS-2026-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase();
+        AmlKycScreenResult amlResult = bankAdapter.screenAmlKyc(new AmlKycScreenRequest(
+                req.nuit(), null, null, req.requestedAmountMzn(), generatedAppId
+        ));
+        AmlKycScreeningEntity amlEntity = new AmlKycScreeningEntity();
+        amlEntity.setAmlReferenceId(amlResult.amlReferenceId());
+        amlEntity.setApplicationId(generatedAppId);
+        amlEntity.setNuit(amlResult.nuit());
+        amlEntity.setStatus(amlResult.status());
+        amlEntity.setRiskLevel(amlResult.riskLevel());
+        amlEntity.setPepFlag(amlResult.pepFlag());
+        amlEntity.setSanctionsMatch(amlResult.sanctionsMatch());
+        amlEntity.setNotes(amlResult.notes());
+        amlEntity.setScreenedAt(amlResult.screenedAt());
+        amlRepo.save(amlEntity);
+
+        if (!amlResult.isCleared()) {
+            integrationClient.publishAudit("CREDIT_BLOCKED_AML_KYC",
+                    actorId != null ? actorId : req.nuit(),
+                    role != null ? role : RbacHelper.ROLE_FAE,
+                    req.nuit(), generatedAppId,
+                    "Submissão bloqueada pela triagem AML/KYC: " + amlResult.notes());
+            return ResponseEntity.status(403)
+                    .body(ApiResponse.error("Pedido bloqueado na triagem AML/KYC do Banco Smart: " + amlResult.notes()));
+        }
+
         RateParameterEntity rates = getDefaultRates();
         BigDecimal installment = computeInstallment(req.requestedAmountMzn(), rates.getAnnualRatePercent(), req.termMonths());
         boolean requiresGuarantee = req.requestedAmountMzn().compareTo(rates.getPhysicalGuaranteeThreshold()) > 0;
@@ -171,7 +209,7 @@ public class CreditOrchestratorController {
         ));
 
         CreditApplicationEntity entity = new CreditApplicationEntity();
-        entity.setApplicationId("BS-2026-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase());
+        entity.setApplicationId(generatedAppId);
         entity.setIdempotencyKey(idempotencyKey);
         entity.setNuit(req.nuit());
         entity.setOperationType(req.operationType() == null ? "NEW_LOAN" : req.operationType());

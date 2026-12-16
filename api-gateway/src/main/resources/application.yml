@@ -30,7 +30,7 @@ spring:
         - id: credit-orchestrator-service
           uri: ${CREDIT_SERVICE_URL:http://localhost:8083}
           predicates:
-            - Path=/api/v1/simulations/**,/api/v1/credits/**
+            - Path=/api/v1/simulations/**,/api/v1/credits/**,/api/v1/documents/**,/api/v1/compliance/**
         - id: web-approval-otp-service
           uri: ${APPROVAL_SERVICE_URL:http://localhost:8084}
           predicates:

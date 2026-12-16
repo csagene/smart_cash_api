@@ -4,6 +4,10 @@ server:
 spring:
   application:
     name: credit-orchestrator-service
+  servlet:
+    multipart:
+      max-file-size: 15MB
+      max-request-size: 15MB
   datasource:
     url: ${DB_URL:jdbc:h2:mem:credit_db;MODE=PostgreSQL;DB_CLOSE_DELAY=-1}
     username: ${DB_USER:sa}
@@ -33,6 +37,13 @@ bancosmart:
   services:
     identity-url: ${IDENTITY_SERVICE_URL:http://localhost:8081}
     approval-url: ${APPROVAL_SERVICE_URL:http://localhost:8084}
+  bank-ecosystem:
+    mode: ${BANK_INTEGRATION_MODE:mock}
+    ged-base-url: ${BANK_GED_BASE_URL:https://ged.internal.bancosmart.co.mz}
+    ged-upload-path: ${BANK_GED_UPLOAD_PATH:/api/v1/documents/ingest}
+    aml-base-url: ${BANK_AML_BASE_URL:https://aml.internal.bancosmart.co.mz}
+    aml-screen-path: ${BANK_AML_SCREEN_PATH:/api/v1/screening/evaluate}
+    api-key: ${BANK_API_KEY:dev-bank-ecosystem-key}
   security:
     enforce-rbac: ${ENFORCE_RBAC:false}
     internal-key: ${INTERNAL_SERVICE_KEY:BancoSmart-Internal-Service-Key-2026}

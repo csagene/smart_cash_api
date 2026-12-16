@@ -63,6 +63,9 @@ Arquitetura **API-First em Microsserviços** construída em **Java 21 LTS + Spri
 | `RABBITMQ_ENABLED` | `true` (Docker) / `false` (Local) | Ativa publicação/consumo de eventos de auditoria no RabbitMQ |
 | `RABBIT_AUTOCONFIG_EXCLUDE` | `""` (Docker) / `RabbitAutoConfiguration` (Local) | Evita tentativas de ligação ao RabbitMQ quando se corre localmente sem Docker |
 | `REMOTE_CALLS_ENABLED` | `true` (Docker) / `false` (Local) | Ativa chamadas REST inter-serviços com Resilience4j (`@CircuitBreaker` + `@Retry`) |
+| `BANK_INTEGRATION_MODE` | `mock` | `mock` simula GED e AML/KYC do Banco Smart; mudar para `real` com VPN/mTLS |
+| `BANK_GED_BASE_URL` | `https://ged.internal.bancosmart.co.mz` | URL do GED interno do Banco Smart para encaminhamento directo de BI, NUIT e Declarações |
+| `BANK_AML_BASE_URL` | `https://aml.internal.bancosmart.co.mz` | URL do motor AML/KYC interno do Banco Smart |
 
 ---
 

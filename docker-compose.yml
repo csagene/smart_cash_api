@@ -131,6 +131,7 @@ services:
       REMOTE_CALLS_ENABLED: "true"
       IDENTITY_SERVICE_URL: http://identity-scvd-service:8081
       APPROVAL_SERVICE_URL: http://web-approval-otp-service:8084
+      BANK_INTEGRATION_MODE: ${BANK_INTEGRATION_MODE:-mock}
       ENFORCE_RBAC: "true"
     depends_on:
       postgres:
