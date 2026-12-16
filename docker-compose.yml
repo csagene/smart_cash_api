@@ -43,6 +43,18 @@ services:
       timeout: 5s
       retries: 5
 
+  eureka-server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_MODULE: eureka-server
+    container_name: bancosmart-eureka-server
+    ports:
+      - "8761:8761"
+    environment:
+      EUREKA_HOSTNAME: eureka-server
+
   audit-reporting-service:
     build:
       context: .
@@ -59,6 +71,7 @@ services:
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_ENABLED: "true"
       RABBIT_AUTOCONFIG_EXCLUDE: ""
+      EUREKA_URL: http://eureka-server:8761/eureka/
       ENFORCE_RBAC: "true"
     depends_on:
       postgres:
@@ -85,6 +98,7 @@ services:
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_ENABLED: "true"
       RABBIT_AUTOCONFIG_EXCLUDE: ""
+      EUREKA_URL: http://eureka-server:8761/eureka/
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -105,6 +119,7 @@ services:
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_ENABLED: "true"
       RABBIT_AUTOCONFIG_EXCLUDE: ""
+      EUREKA_URL: http://eureka-server:8761/eureka/
       ENFORCE_RBAC: "true"
     depends_on:
       postgres:
@@ -128,6 +143,7 @@ services:
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_ENABLED: "true"
       RABBIT_AUTOCONFIG_EXCLUDE: ""
+      EUREKA_URL: http://eureka-server:8761/eureka/
       REMOTE_CALLS_ENABLED: "true"
       IDENTITY_SERVICE_URL: http://identity-scvd-service:8081
       APPROVAL_SERVICE_URL: http://web-approval-otp-service:8084
@@ -155,6 +171,7 @@ services:
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_ENABLED: "true"
       RABBIT_AUTOCONFIG_EXCLUDE: ""
+      EUREKA_URL: http://eureka-server:8761/eureka/
       REMOTE_CALLS_ENABLED: "true"
       IDENTITY_SERVICE_URL: http://identity-scvd-service:8081
       CREDIT_SERVICE_URL: http://credit-orchestrator-service:8083
@@ -181,6 +198,7 @@ services:
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_ENABLED: "true"
       RABBIT_AUTOCONFIG_EXCLUDE: ""
+      EUREKA_URL: http://eureka-server:8761/eureka/
       REMOTE_CALLS_ENABLED: "true"
       CREDIT_SERVICE_URL: http://credit-orchestrator-service:8083
       ENFORCE_RBAC: "true"
@@ -201,13 +219,15 @@ services:
       - "8080:8080"
     environment:
       ENFORCE_JWT: "true"
-      IDENTITY_SERVICE_URL: http://identity-scvd-service:8081
-      AGENT_SERVICE_URL: http://agent-service:8082
-      CREDIT_SERVICE_URL: http://credit-orchestrator-service:8083
-      APPROVAL_SERVICE_URL: http://web-approval-otp-service:8084
-      DISBURSEMENT_SERVICE_URL: http://disbursement-service:8085
-      AUDIT_SERVICE_URL: http://audit-reporting-service:8086
+      EUREKA_URL: http://eureka-server:8761/eureka/
+      IDENTITY_SERVICE_URL: lb://identity-scvd-service
+      AGENT_SERVICE_URL: lb://agent-service
+      CREDIT_SERVICE_URL: lb://credit-orchestrator-service
+      APPROVAL_SERVICE_URL: lb://web-approval-otp-service
+      DISBURSEMENT_SERVICE_URL: lb://disbursement-service
+      AUDIT_SERVICE_URL: lb://audit-reporting-service
     depends_on:
+      - eureka-server
       - identity-scvd-service
       - agent-service
       - credit-orchestrator-service

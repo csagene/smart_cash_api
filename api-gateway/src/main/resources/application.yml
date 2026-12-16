@@ -20,29 +20,39 @@ spring:
             allowedHeaders: "*"
       routes:
         - id: identity-scvd-service
-          uri: ${IDENTITY_SERVICE_URL:http://localhost:8081}
+          uri: ${IDENTITY_SERVICE_URL:lb://identity-scvd-service}
           predicates:
             - Path=/api/v1/identity/**
         - id: agent-service
-          uri: ${AGENT_SERVICE_URL:http://localhost:8082}
+          uri: ${AGENT_SERVICE_URL:lb://agent-service}
           predicates:
             - Path=/api/v1/agents/**
         - id: credit-orchestrator-service
-          uri: ${CREDIT_SERVICE_URL:http://localhost:8083}
+          uri: ${CREDIT_SERVICE_URL:lb://credit-orchestrator-service}
           predicates:
             - Path=/api/v1/simulations/**,/api/v1/credits/**,/api/v1/documents/**,/api/v1/compliance/**
         - id: web-approval-otp-service
-          uri: ${APPROVAL_SERVICE_URL:http://localhost:8084}
+          uri: ${APPROVAL_SERVICE_URL:lb://web-approval-otp-service}
           predicates:
             - Path=/api/v1/web-approval/**
         - id: disbursement-service
-          uri: ${DISBURSEMENT_SERVICE_URL:http://localhost:8085}
+          uri: ${DISBURSEMENT_SERVICE_URL:lb://disbursement-service}
           predicates:
             - Path=/api/v1/disbursements/**
         - id: audit-reporting-service
-          uri: ${AUDIT_SERVICE_URL:http://localhost:8086}
+          uri: ${AUDIT_SERVICE_URL:lb://audit-reporting-service}
           predicates:
             - Path=/api/v1/audit/**
+
+eureka:
+  client:
+    enabled: ${EUREKA_ENABLED:true}
+    register-with-eureka: ${EUREKA_ENABLED:true}
+    fetch-registry: ${EUREKA_ENABLED:true}
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+  instance:
+    prefer-ip-address: true
 
 bancosmart:
   security:

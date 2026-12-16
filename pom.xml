@@ -29,6 +29,7 @@
 
     <modules>
         <module>shared-common</module>
+        <module>eureka-server</module>
         <module>api-gateway</module>
         <module>identity-scvd-service</module>
         <module>agent-service</module>

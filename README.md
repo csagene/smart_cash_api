@@ -12,7 +12,8 @@ Arquitetura **API-First em Microsserviços** construída em **Java 21 LTS + Spri
 
 | Módulo / Serviço | Porta | Base de Dados | Responsabilidade Principal | Documentação Swagger UI |
 | :--- | :---: | :--- | :--- | :--- |
-| `api-gateway` | `8080` | — | Ponto único de entrada (DMZ), roteamento, CORS, validação **JWT** e injeção de `X-Actor-Id` / `X-Actor-Role` | — |
+| `eureka-server` | `8761` | — | **Service Discovery (Netflix Eureka)**: registo automático de todos os microsserviços e balanceamento `lb://` no API Gateway | `http://localhost:8761` |
+| `api-gateway` | `8080` | — | Ponto único de entrada (DMZ), roteamento via Eureka (`lb://`), CORS, validação **JWT** e injeção de `X-Actor-Id` / `X-Actor-Role` | — |
 | `identity-scvd-service` | `8081` | — | Integração oficial **SCVD**: OAuth2 (`SCVD-AUTH`), confirmação de Funcionário Público pelo NUIT e validação biométrica facial remota no SCVD | `http://localhost:8081/swagger-ui.html` |
 | `agent-service` | `8082` | `agent_db` | Gestão de **Agentes de Suporte** externos (contrato curto TTL, *Device Binding*, revogação em 1 clique, emissão JWT) | `http://localhost:8082/swagger-ui.html` |
 | `credit-orchestrator-service` | `8083` | `credit_db` | Simulador com taxas parametrizáveis, submissão de fixação MRF (`Idempotency-Key`), regra de garantia física (`> 750.000 MZN`) e geração de token web | `http://localhost:8083/swagger-ui.html` |
