@@ -67,8 +67,8 @@ public class RealScvdGatewayAdapter implements CedsifGatewayAdapter {
         org.springframework.boot.web.client.RestClientCustomizer scvdTimeoutCustomizer() {
             return builder -> {
                 SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-                factory.setConnectTimeout(java.time.Duration.ofSeconds(8));
-                factory.setReadTimeout(java.time.Duration.ofSeconds(15));
+                factory.setConnectTimeout(java.time.Duration.ofSeconds(10));
+                factory.setReadTimeout(java.time.Duration.ofSeconds(30));
                 builder.requestFactory(factory);
             };
         }
