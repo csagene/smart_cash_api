@@ -1,5 +1,7 @@
 package mz.co.bancosmart.approval.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import mz.co.bancosmart.approval.domain.ApprovalSessionEntity;
@@ -20,6 +22,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/web-approval")
+@Tag(name = "5. Aprovação Expressa do FAE (Link Seguro Web + Biometria SCVD + OTP)", description = "Fluxo exclusivo do Funcionário Público: 1.º Biometria SCVD ao abrir link, visualização dos pedidos do SCVD, e 2.º OTP SMS")
 public class WebApprovalOtpController {
 
     private static final int MAX_OTP_ATTEMPTS = 3;
@@ -46,6 +49,7 @@ public class WebApprovalOtpController {
     /**
      * Endpoint interno chamado pelo credit-orchestrator-service ao criar um pedido de fixação.
      */
+    @Operation(summary = "[Interno] Criar Sessão de Link Seguro", description = "Chamado pelo credit-orchestrator-service ao gerar o link web de aprovação para o FAE.")
     @PostMapping("/sessions")
     public ResponseEntity<ApiResponse<ApprovalSessionEntity>> createSession(
             @RequestHeader(value = RbacHelper.HEADER_ACTOR_ROLE, required = false) String role,
@@ -66,6 +70,7 @@ public class WebApprovalOtpController {
         return ResponseEntity.ok(ApiResponse.ok("Sessão de aprovação web criada.", saved));
     }
 
+    @Operation(summary = "Passo 1 do Link — Validar Biometria Facial no SCVD e Carregar Pedidos", description = "Exige validação facial via SCVD ao abrir o link seguro e retorna os pedidos de fixação directamente do SCVD.")
     @PostMapping("/{token}/verify-biometrics")
     public ResponseEntity<ApiResponse<Map<String, Object>>> verifyBiometricsOnLink(
             @PathVariable String token,
@@ -113,6 +118,7 @@ public class WebApprovalOtpController {
         )));
     }
 
+    @Operation(summary = "Passo 2 do Link — Solicitar Código OTP (Aprovar ou Rejeitar)", description = "Gera e envia código OTP de 6 dígitos por SMS ao telemóvel do FAE para confirmar APPROVE ou REJECT.")
     @PostMapping("/{token}/request-otp")
     public ResponseEntity<ApiResponse<Map<String, String>>> requestOtp(
             @PathVariable String token,
@@ -137,6 +143,7 @@ public class WebApprovalOtpController {
         ));
     }
 
+    @Operation(summary = "Passo 3 do Link — Confirmar OTP e Enviar Decisão ao SCVD", description = "Valida o código OTP (máx. 3 tentativas), envia a decisão directamente ao SCVD e actualiza o histórico local.")
     @PostMapping("/{token}/confirm-otp")
     public ResponseEntity<ApiResponse<Map<String, Object>>> confirmOtp(
             @PathVariable String token,

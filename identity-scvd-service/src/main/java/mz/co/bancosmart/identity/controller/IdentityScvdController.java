@@ -1,5 +1,7 @@
 package mz.co.bancosmart.identity.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import mz.co.bancosmart.common.dto.ApiResponse;
@@ -23,6 +25,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/identity")
+@Tag(name = "1. Identidade & SCVD (CEDSIF, IP)", description = "Consulta de FAE, validação biométrica facial remota no SCVD e gestão de pedidos de fixação no SCVD")
 public class IdentityScvdController {
 
     private final CedsifGatewayAdapter cedsifAdapter;
@@ -72,6 +75,7 @@ public class IdentityScvdController {
      * Passo 1 da Jornada: Introduzir NUIT e confirmar no SCVD
      * (findPublicEmployeeDetailsAssignmentByNuit/{nuit}) que é Funcionário Público (FAE).
      */
+    @Operation(summary = "Passo 1 — Confirmar FAE pelo NUIT no SCVD", description = "Chama findPublicEmployeeDetailsAssignmentByNuit/{nuit} no SCVD para confirmar vínculo de Funcionário Público e carregar rendimento/margem.")
     @GetMapping("/fae/{nuit}")
     public ResponseEntity<ApiResponse<FaeLookupResponse>> lookupPublicEmployee(@PathVariable String nuit) {
         CedsifGatewayAdapter.PublicEmployeeResult employee = cedsifAdapter.findPublicEmployeeByNuit(nuit);
@@ -104,6 +108,7 @@ public class IdentityScvdController {
      * Passo 2 da Jornada (Multipart): Recebe a foto (File) + NUIT, delega 100% da validação facial
      * ao SCVD (/biometricws/biometric/validate-document), confirma vínculo FAE e emite JWT.
      */
+    @Operation(summary = "Passo 2 — Validação Biométrica Facial no SCVD (Multipart)", description = "Envia foto (File) + NUIT diretamente para /biometricws/biometric/validate-document no SCVD e emite o JWT de sessão FAE.")
     @PostMapping(value = "/verify-biometrics", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ApiResponse<FaeProfileResponse>> verifyBiometricsMultipart(
             @RequestParam("nuit") String nuit,
@@ -121,6 +126,7 @@ public class IdentityScvdController {
      * Passo 2 da Jornada (JSON Base64): Converte imagem Base64 para multipart/form-data
      * e envia directamente ao SCVD (/biometricws/biometric/validate-document).
      */
+    @Operation(summary = "Passo 2 (Alternativa JSON) — Validação Biométrica Facial em Base64", description = "Converte imagem Base64 para multipart/form-data e envia ao SCVD para validação facial remota.")
     @PostMapping(value = "/verify-biometrics/base64", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ApiResponse<FaeProfileResponse>> verifyBiometricsBase64(
             @Valid @RequestBody BiometricBase64Request req) {
@@ -185,6 +191,7 @@ public class IdentityScvdController {
     /**
      * Submete um pedido de fixação directamente no SCVD (fonte de verdade).
      */
+    @Operation(summary = "Submeter Pedido de Fixação no SCVD", description = "Regista o pedido de fixação diretamente no SCVD (fonte de verdade; modo mock/real configurável).")
     @PostMapping("/scvd/fixations")
     public ResponseEntity<ApiResponse<ScvdFixationOrderDto>> submitFixationToScvd(
             @Valid @RequestBody ScvdFixationSubmitRequest req) {
@@ -199,6 +206,7 @@ public class IdentityScvdController {
     /**
      * Lista os pedidos de fixação directamente da fonte de verdade (SCVD) para apresentação ao FAE.
      */
+    @Operation(summary = "Listar Pedidos de Fixação Submetidos no SCVD", description = "Obtém os pedidos de fixação de um FAE diretamente da fonte de verdade (SCVD).")
     @GetMapping("/scvd/fixations/{nuit}")
     public ResponseEntity<ApiResponse<List<ScvdFixationOrderDto>>> listFixationsFromScvd(@PathVariable String nuit) {
         List<ScvdFixationOrderDto> orders = cedsifAdapter.listFixationOrdersByNuit(nuit);
@@ -208,6 +216,7 @@ public class IdentityScvdController {
     /**
      * Envia a decisão (APPROVE / REJECT) directamente ao SCVD após validação Biométrica + OTP.
      */
+    @Operation(summary = "Aprovar ou Rejeitar Pedido de Fixação no SCVD", description = "Encaminha a decisão do FAE (APPROVE / REJECT) diretamente ao SCVD após Biometria + OTP.")
     @PostMapping("/scvd/fixations/{scvdOrderId}/decision")
     public ResponseEntity<ApiResponse<ScvdFixationOrderDto>> decideFixationInScvd(
             @PathVariable String scvdOrderId,

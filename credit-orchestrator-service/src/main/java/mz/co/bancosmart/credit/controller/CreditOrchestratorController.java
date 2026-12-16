@@ -1,5 +1,7 @@
 package mz.co.bancosmart.credit.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -35,6 +37,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1")
+@Tag(name = "3. Simulador & Orquestrador de Crédito FAE", description = "Simulação com taxas parametrizadas do Banco Smart, submissão de fixação ao SCVD e histórico local")
 public class CreditOrchestratorController {
 
     private final CreditApplicationRepository creditRepo;
@@ -108,6 +111,7 @@ public class CreditOrchestratorController {
         return BigDecimal.valueOf(inst).setScale(2, RoundingMode.HALF_UP);
     }
 
+    @Operation(summary = "Simular Crédito Consignado FAE", description = "Calcula prestação mensal, seguro, imposto de selo, custo total e elegibilidade face à margem consignável.")
     @PostMapping("/simulations")
     public ResponseEntity<ApiResponse<SimulationResponse>> simulate(@Valid @RequestBody SimulationRequest req) {
         RateParameterEntity rates = getDefaultRates();
@@ -129,6 +133,7 @@ public class CreditOrchestratorController {
         return ResponseEntity.ok(ApiResponse.ok("Simulação calculada com taxas parametrizadas do Banco Smart.", res));
     }
 
+    @Operation(summary = "Actualizar Taxas e Limites (Backoffice)", description = "Actualiza juro anual, seguro, imposto de selo e limiar de garantia física (Requer ROLE_ADMIN).")
     @PutMapping("/simulations/rates")
     public ResponseEntity<ApiResponse<RateParameterEntity>> updateRates(
             @RequestHeader(value = RbacHelper.HEADER_ACTOR_ROLE, required = false) String role,
@@ -147,11 +152,13 @@ public class CreditOrchestratorController {
         return ResponseEntity.ok(ApiResponse.ok("Taxas e limites actualizados no Backoffice.", rateRepo.save(rates)));
     }
 
+    @Operation(summary = "Listar Histórico de Pedidos de Crédito", description = "Consulta o histórico local dos pedidos submetidos pelo Banco Smart.")
     @GetMapping("/credits")
     public ResponseEntity<ApiResponse<List<CreditApplicationEntity>>> listCredits() {
         return ResponseEntity.ok(ApiResponse.ok("Pedidos de crédito consignado FAE.", creditRepo.findAll()));
     }
 
+    @Operation(summary = "Submeter Pedido de Fixação (AML/KYC + SCVD + Link Web)", description = "Executa triagem AML/KYC obrigatória, submete fixação no SCVD, regista histórico local e cria sessão de aprovação web para o FAE.")
     @PostMapping("/credits")
     public ResponseEntity<ApiResponse<CreditApplicationEntity>> submitFixation(
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
@@ -250,6 +257,7 @@ public class CreditOrchestratorController {
                 "Triagem AML/KYC aprovada, fixação preventiva registada no MRF e Link Web gerado para o FAE.", saved));
     }
 
+    @Operation(summary = "Confirmar Garantia Física / Livrança", description = "Marca conferência documental no Backoffice para montantes acima do limiar configurado (Requer ROLE_ADMIN).")
     @PatchMapping("/credits/{applicationId}/confirm-physical-guarantee")
     public ResponseEntity<ApiResponse<CreditApplicationEntity>> confirmGuarantee(
             @PathVariable String applicationId,
@@ -270,6 +278,7 @@ public class CreditOrchestratorController {
     /**
      * Callback interno chamado pelo web-approval-otp-service após o FAE confirmar Biometria + OTP.
      */
+    @Operation(summary = "[Interno] Aplicar Decisão do FAE", description = "Callback interno chamado pelo web-approval-otp-service após confirmação via Biometria SCVD + OTP.")
     @PatchMapping("/credits/{applicationId}/fae-decision")
     public ResponseEntity<ApiResponse<CreditApplicationEntity>> applyFaeDecision(
             @PathVariable String applicationId,
@@ -298,6 +307,7 @@ public class CreditOrchestratorController {
     /**
      * Callback interno chamado pelo disbursement-service após desembolso concluído.
      */
+    @Operation(summary = "[Interno] Marcar Pedido como Desembolsado", description = "Callback interno chamado pelo disbursement-service após desembolso concluído.")
     @PatchMapping("/credits/{applicationId}/disbursed")
     public ResponseEntity<ApiResponse<CreditApplicationEntity>> markDisbursed(
             @PathVariable String applicationId,

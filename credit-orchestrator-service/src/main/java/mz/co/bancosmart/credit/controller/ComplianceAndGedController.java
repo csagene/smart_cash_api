@@ -1,5 +1,7 @@
 package mz.co.bancosmart.credit.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import mz.co.bancosmart.common.dto.AmlKycScreenRequest;
 import mz.co.bancosmart.common.dto.AmlKycScreenResult;
@@ -31,6 +33,7 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/api/v1")
+@Tag(name = "4. GED Documental & Triagem AML/KYC", description = "Encaminhamento de BI, NUIT e Declarações para o GED do Banco Smart (zero retenção de binários) e triagem AML/KYC")
 public class ComplianceAndGedController {
 
     private final BankEcosystemAdapter bankAdapter;
@@ -54,6 +57,7 @@ public class ComplianceAndGedController {
         this.integrationClient = integrationClient;
     }
 
+    @Operation(summary = "Executar Triagem AML/KYC", description = "Consulta o motor AML/KYC do Banco Smart (PEP, listas de sanções e risco) e grava o histórico de conformidade.")
     @PostMapping("/compliance/aml-kyc/screen")
     public ResponseEntity<ApiResponse<AmlKycScreenResult>> screenAmlKyc(
             @RequestHeader(value = RbacHelper.HEADER_ACTOR_ID, required = false) String actorId,
@@ -95,6 +99,7 @@ public class ComplianceAndGedController {
         return ResponseEntity.ok(ApiResponse.ok("Triagem AML/KYC aprovada pelo Banco Smart.", result));
     }
 
+    @Operation(summary = "Consultar Histórico AML/KYC por NUIT", description = "Lista todas as triagens AML/KYC registadas para um NUIT (Requer ROLE_ADMIN).")
     @GetMapping("/compliance/aml-kyc/{nuit}")
     public ResponseEntity<ApiResponse<List<AmlKycScreeningEntity>>> listAmlHistory(
             @PathVariable String nuit,
@@ -111,6 +116,7 @@ public class ComplianceAndGedController {
      * Recebe BI, NUIT ou Declaração de Rendimentos em multipart/form-data,
      * calcula SHA-256, encaminha directamente para o GED do Banco Smart e grava apenas os metadados.
      */
+    @Operation(summary = "Enviar Documento (BI, NUIT, Declaração) ao GED do Banco Smart", description = "Calcula SHA-256, encaminha o ficheiro ao GED do banco via API e guarda apenas metadados + gedDocumentId (o binário é descartado).")
     @PostMapping(value = "/documents/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ApiResponse<DocumentSubmissionEntity>> uploadToGed(
             @RequestParam("applicationId") String applicationId,
@@ -164,6 +170,7 @@ public class ComplianceAndGedController {
                 "Documento encaminhado com sucesso para o GED do Banco Smart (não retido localmente).", saved));
     }
 
+    @Operation(summary = "Listar Documentos Arquivados no GED por Pedido", description = "Retorna os metadados, checksums SHA-256 e IDs do GED para um pedido de crédito.")
     @GetMapping("/documents/{applicationId}")
     public ResponseEntity<ApiResponse<List<DocumentSubmissionEntity>>> listDocumentsForApplication(
             @PathVariable String applicationId,

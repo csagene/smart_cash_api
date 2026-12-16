@@ -1,5 +1,7 @@
 package mz.co.bancosmart.agent.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -20,6 +22,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/agents")
+@Tag(name = "2. Agentes de Suporte (Contrato TTL & Device Binding)", description = "Cadastro, login controlado por dispositivo/validade e revogação imediata de Agentes externos")
 public class SupportAgentController {
 
     private final SupportAgentRepository repository;
@@ -53,6 +56,7 @@ public class SupportAgentController {
             @NotBlank String deviceId
     ) {}
 
+    @Operation(summary = "Listar Agentes de Suporte", description = "Retorna todos os agentes externos cadastrados (Requer ROLE_ADMIN).")
     @GetMapping
     public ResponseEntity<ApiResponse<List<SupportAgentEntity>>> listAgents(
             @RequestHeader(value = RbacHelper.HEADER_ACTOR_ROLE, required = false) String role,
@@ -64,6 +68,7 @@ public class SupportAgentController {
         return ResponseEntity.ok(ApiResponse.ok("Lista de Agentes de Suporte.", repository.findAll()));
     }
 
+    @Operation(summary = "Cadastrar Agente de Suporte", description = "Cria um agente externo com data de expiração do contrato (TTL) e Device ID vinculado (Requer ROLE_ADMIN).")
     @PostMapping
     public ResponseEntity<ApiResponse<SupportAgentEntity>> registerAgent(
             @RequestHeader(value = RbacHelper.HEADER_ACTOR_ID, required = false) String actorId,
@@ -84,6 +89,7 @@ public class SupportAgentController {
         return ResponseEntity.ok(ApiResponse.ok("Agente de Suporte cadastrado com validade TTL.", saved));
     }
 
+    @Operation(summary = "Login Modo Agente", description = "Valida estado activo, validade do contrato (TTL) e Device Binding, devolvendo JWT ROLE_SUPPORT_AGENT.")
     @PostMapping("/login")
     public ResponseEntity<ApiResponse<Map<String, Object>>> login(@Valid @RequestBody AgentLoginRequest req) {
         SupportAgentEntity agent = repository.findByAgentCode(req.agentCode()).orElse(null);
@@ -107,6 +113,7 @@ public class SupportAgentController {
         )));
     }
 
+    @Operation(summary = "Revogar Acesso do Agente em 1 Clique", description = "Bloqueia imediatamente o acesso do agente externo (Requer ROLE_ADMIN).")
     @PatchMapping("/{agentCode}/revoke")
     public ResponseEntity<ApiResponse<SupportAgentEntity>> revoke(
             @PathVariable String agentCode,

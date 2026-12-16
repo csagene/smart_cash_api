@@ -1,5 +1,7 @@
 package mz.co.bancosmart.disbursement.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -20,6 +22,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/disbursements")
+@Tag(name = "6. Desembolso Multi-Canal", description = "Transferência para Conta Banco Smart, NIB Interbancário, M-Pesa, e-Mola ou m-Kesh com validação obrigatória de titularidade NUIT")
 public class DisbursementController {
 
     private final DisbursementRepository repository;
@@ -46,6 +49,7 @@ public class DisbursementController {
             @NotBlank String destinationReference
     ) {}
 
+    @Operation(summary = "Listar Desembolsos para Reconciliação", description = "Retorna todos os desembolsos executados para reconciliação bancária (Requer ROLE_ADMIN).")
     @GetMapping
     public ResponseEntity<ApiResponse<List<DisbursementEntity>>> listForReconciliation(
             @RequestHeader(value = RbacHelper.HEADER_ACTOR_ROLE, required = false) String role,
@@ -57,6 +61,7 @@ public class DisbursementController {
         return ResponseEntity.ok(ApiResponse.ok("Desembolsos para reconciliação.", repository.findAll()));
     }
 
+    @Operation(summary = "Executar Desembolso (Com Idempotency-Key e Validação de Titularidade)", description = "Bloqueia automaticamente contas/carteiras de terceiros (NUIT diferente do FAE) e protege contra pagamentos duplicados.")
     @PostMapping
     public ResponseEntity<ApiResponse<DisbursementEntity>> disburse(
             @RequestHeader("Idempotency-Key") String idempotencyKey,
