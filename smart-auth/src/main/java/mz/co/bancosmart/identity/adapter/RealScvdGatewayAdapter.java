@@ -16,6 +16,7 @@ import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
@@ -58,6 +59,19 @@ public class RealScvdGatewayAdapter implements CedsifGatewayAdapter {
         this.restClient = restClientBuilder.baseUrl(props.getBaseUrl()).build();
         this.props = props;
         this.objectMapper = objectMapper;
+    }
+
+    @org.springframework.context.annotation.Configuration
+    static class ScvdHttpTimeoutConfig {
+        @org.springframework.context.annotation.Bean
+        org.springframework.boot.web.client.RestClientCustomizer scvdTimeoutCustomizer() {
+            return builder -> {
+                SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+                factory.setConnectTimeout(java.time.Duration.ofSeconds(8));
+                factory.setReadTimeout(java.time.Duration.ofSeconds(15));
+                builder.requestFactory(factory);
+            };
+        }
     }
 
     /**

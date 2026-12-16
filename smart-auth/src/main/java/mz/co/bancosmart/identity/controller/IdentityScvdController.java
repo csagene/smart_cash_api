@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 
 @RestController
+@CrossOrigin(origins = "*")
 @RequestMapping("/api/v1/identity")
 @Tag(name = "1. Identidade & SCVD (CEDSIF, IP)", description = "Consulta de FAE, validação biométrica facial remota no SCVD e gestão de pedidos de fixação no SCVD")
 public class IdentityScvdController {
