@@ -302,9 +302,12 @@ public class RealScvdGatewayAdapter implements CedsifGatewayAdapter {
         HttpHeaders fileHeaders = new HttpHeaders();
         fileHeaders.setContentType(MediaType.IMAGE_JPEG);
 
+        HttpHeaders docHeaders = new HttpHeaders();
+        docHeaders.setContentType(MediaType.APPLICATION_JSON);
+
         MultiValueMap<String, Object> multipartBody = new LinkedMultiValueMap<>();
         multipartBody.add("File", new HttpEntity<>(fileResource, fileHeaders));
-        multipartBody.add("Document", documentJson);
+        multipartBody.add("Document", new HttpEntity<>(documentJson, docHeaders));
 
         try {
             JsonNode response = executeWithAutoRefresh(bearer -> restClient.post()
