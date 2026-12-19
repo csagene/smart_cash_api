@@ -487,7 +487,13 @@ public class RealScvdGatewayAdapter implements CedsifGatewayAdapter {
     }
 
     private boolean parseBiometricValid(JsonNode node) {
-        if (node == null) return false;
+        if (node == null || node.isNull()) return false;
+        if (node.isBoolean()) return node.asBoolean();
+        if (node.isTextual()) {
+            String upper = node.asText().trim().toUpperCase();
+            return upper.equals("VALID") || upper.equals("MATCHED") || upper.equals("OK")
+                    || upper.equals("SUCCESS") || upper.equals("APPROVED") || upper.equals("TRUE");
+        }
         for (String flag : new String[]{"valid", "matched", "verified", "success", "biometricValid"}) {
             if (node.hasNonNull(flag)) {
                 return node.get(flag).asBoolean();
@@ -514,6 +520,7 @@ public class RealScvdGatewayAdapter implements CedsifGatewayAdapter {
 
     private Map<String, Object> toMap(JsonNode node) {
         if (node == null || node.isNull()) return Collections.emptyMap();
+        if (!node.isObject()) return Map.of("result", node.asText());
         return objectMapper.convertValue(node, new TypeReference<>() {});
     }
 }
