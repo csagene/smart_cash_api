@@ -43,8 +43,26 @@ public class WebApprovalOtpController {
     }
 
     public record WebBiometricRequest(@NotBlank String facialImageBase64, boolean livenessPassed, String faeNuit) {}
-    public record DecisionRequest(@NotBlank String decision) {}
-    public record ConfirmOtpRequest(@NotBlank String otpCode) {}
+
+    public record DecisionRequest(
+            @NotBlank String decision,
+            String organico,
+            String numeroTelefone,
+            Boolean shareMyInfo
+    ) {
+        public DecisionRequest(String decision) {
+            this(decision, null, null, null);
+        }
+    }
+
+    public record ConfirmOtpRequest(
+            String otpCode,
+            String scadCreditCode
+    ) {
+        public ConfirmOtpRequest(String otpCode) {
+            this(otpCode, null);
+        }
+    }
 
     /**
      * Endpoint interno chamado pelo credit-orchestrator-service ao criar um pedido de fixação.
@@ -130,16 +148,35 @@ public class WebApprovalOtpController {
                     .body(ApiResponse.error("Conclua primeiro a validação biométrica facial."));
         }
 
-        String otp = String.format("%06d", random.nextInt(1_000_000));
+        String codeToVerify;
+        String deliveryChannel;
+        if ("APPROVE".equalsIgnoreCase(req.decision())
+                && req.organico() != null && !req.organico().isBlank()
+                && req.numeroTelefone() != null && !req.numeroTelefone().isBlank()) {
+            var scadGen = integrationClient.generateScadCreditCode(
+                    session.getFaeNuit(),
+                    req.organico(),
+                    req.numeroTelefone(),
+                    req.shareMyInfo() == null || req.shareMyInfo()
+            );
+            codeToVerify = scadGen != null && scadGen.token() != null
+                    ? scadGen.token()
+                    : String.format("%06d", random.nextInt(1_000_000));
+            deliveryChannel = "SCAD_CREDIT_CODE_SENT";
+        } else {
+            codeToVerify = String.format("%06d", random.nextInt(1_000_000));
+            deliveryChannel = "OTP_SENT";
+        }
+
         session.setRequestedDecision(req.decision().toUpperCase());
-        session.setOtpCode(otp);
+        session.setOtpCode(codeToVerify);
         session.setOtpAttempts(0);
         session.setUpdatedAt(Instant.now());
         repository.save(session);
 
         return ResponseEntity.ok(ApiResponse.ok(
-                "Código OTP enviado por SMS ao telemóvel do FAE para confirmar: " + session.getRequestedDecision(),
-                Map.of("status", "OTP_SENT", "devPreviewOtp", otp)
+                "Código de confirmação enviado por SMS ao telemóvel do FAE para confirmar: " + session.getRequestedDecision(),
+                Map.of("status", deliveryChannel, "devPreviewOtp", codeToVerify)
         ));
     }
 
@@ -156,7 +193,26 @@ public class WebApprovalOtpController {
         if (session.getOtpAttempts() >= MAX_OTP_ATTEMPTS) {
             return ResponseEntity.status(429).body(ApiResponse.error("Limite máximo de tentativas OTP excedido."));
         }
-        if (!session.getOtpCode().equals(req.otpCode())) {
+        String providedCode = (req.scadCreditCode() != null && !req.scadCreditCode().isBlank())
+                ? req.scadCreditCode().trim()
+                : (req.otpCode() != null ? req.otpCode().trim() : "");
+
+        if (providedCode.isEmpty()) {
+            return ResponseEntity.badRequest().body(ApiResponse.error("Informe otpCode ou scadCreditCode."));
+        }
+
+        boolean isScadCode = (req.scadCreditCode() != null && !req.scadCreditCode().isBlank())
+                || providedCode.toLowerCase().startsWith("cred");
+
+        if (isScadCode) {
+            var scadRes = integrationClient.validateScadCreditCode(providedCode);
+            if (scadRes == null || !scadRes.valid()) {
+                session.setOtpAttempts(session.getOtpAttempts() + 1);
+                repository.save(session);
+                return ResponseEntity.badRequest()
+                        .body(ApiResponse.error("Código de Crédito SCAD inválido, expirado ou já consumido."));
+            }
+        } else if (!session.getOtpCode().equals(providedCode)) {
             session.setOtpAttempts(session.getOtpAttempts() + 1);
             repository.save(session);
             return ResponseEntity.badRequest().body(ApiResponse.error("Código OTP inválido."));

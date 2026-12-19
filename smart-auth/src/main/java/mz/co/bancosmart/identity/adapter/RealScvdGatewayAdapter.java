@@ -349,7 +349,7 @@ public class RealScvdGatewayAdapter implements CedsifGatewayAdapter {
     @CircuitBreaker(name = "scvd")
     @Retry(name = "scvd")
     public List<ScvdFixationOrderDto> listFixationOrdersByNuit(String nuit) {
-        if (!"real".equalsIgnoreCase(props.getFixationMode())) {
+        if (!"mrf".equalsIgnoreCase(props.getFixationMode()) || !props.isMrfEnabled()) {
             return mockFixationStore.listByNuit(nuit);
         }
         List<MrfFixationFileDetailDto> pending = fetchPendingConformanceByNuit(nuit);
@@ -375,7 +375,7 @@ public class RealScvdGatewayAdapter implements CedsifGatewayAdapter {
     @Override
     @CircuitBreaker(name = "scvd")
     public ScvdFixationOrderDto decideFixationOrder(String scvdOrderId, ScvdFixationDecisionRequest request) {
-        if (!"real".equalsIgnoreCase(props.getFixationMode())) {
+        if (!"mrf".equalsIgnoreCase(props.getFixationMode()) || !props.isMrfEnabled()) {
             return mockFixationStore.decide(scvdOrderId, request);
         }
         boolean isApprove = "APPROVE".equalsIgnoreCase(request.decision());

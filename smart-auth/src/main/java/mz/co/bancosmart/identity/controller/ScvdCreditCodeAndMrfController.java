@@ -11,6 +11,7 @@ import mz.co.bancosmart.common.dto.ScadTokenGenerateResponse;
 import mz.co.bancosmart.common.dto.ScadTokenQueryResponse;
 import mz.co.bancosmart.common.dto.ScadTokenRequest;
 import mz.co.bancosmart.identity.adapter.CedsifGatewayAdapter;
+import mz.co.bancosmart.identity.config.ScvdProperties;
 import mz.co.bancosmart.identity.messaging.IdentityAuditPublisher;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -31,11 +32,14 @@ public class ScvdCreditCodeAndMrfController {
 
     private final CedsifGatewayAdapter cedsifAdapter;
     private final IdentityAuditPublisher auditPublisher;
+    private final ScvdProperties scvdProperties;
 
     public ScvdCreditCodeAndMrfController(CedsifGatewayAdapter cedsifAdapter,
-                                          IdentityAuditPublisher auditPublisher) {
+                                          IdentityAuditPublisher auditPublisher,
+                                          ScvdProperties scvdProperties) {
         this.cedsifAdapter = cedsifAdapter;
         this.auditPublisher = auditPublisher;
+        this.scvdProperties = scvdProperties;
     }
 
     @Operation(summary = "Gerar Código de Crédito (SCAD)",
@@ -71,11 +75,15 @@ public class ScvdCreditCodeAndMrfController {
         return ResponseEntity.ok(ApiResponse.ok("Código de crédito validado e consumido com sucesso.", res));
     }
 
-    @Operation(summary = "Consultar Pedidos de Fixação Pendentes de Conformidade por NUIT (MRF)",
-            description = "Chama GET /pews/mrfpublicemployee/fetchFixationFileDetailPendingConformanceByNuit/{nuit} no SCVD.")
+    @Operation(summary = "[Desactivado por defeito] Consultar Pedidos Pendentes MRF por NUIT",
+            description = "Desactivado por defeito (SCVD_MRF_ENABLED=false) devido a HTTP 500 no servidor MRF. Utilize o fluxo de Código de Crédito SCAD.")
     @GetMapping("/mrf/pending-conformance/{nuit}")
     public ResponseEntity<ApiResponse<List<MrfFixationFileDetailDto>>> fetchPendingConformance(
             @PathVariable String nuit) {
+        if (!scvdProperties.isMrfEnabled()) {
+            return ResponseEntity.ok(ApiResponse.ok(
+                    "Consulta MRF desactivada (fluxo activo: Código de Crédito SCAD).", List.of()));
+        }
         List<MrfFixationFileDetailDto> pending = cedsifAdapter.fetchPendingConformanceByNuit(nuit);
         return ResponseEntity.ok(ApiResponse.ok("Pedidos de fixação pendentes de conformidade no MRF.", pending));
     }

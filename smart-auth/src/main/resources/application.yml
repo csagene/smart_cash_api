@@ -38,7 +38,9 @@ bancosmart:
     internal-key: ${INTERNAL_SERVICE_KEY:BancoSmart-Internal-Service-Key-2026}
   scvd:
     mode: ${SCVD_MODE:real}
-    fixation-mode: ${SCVD_FIXATION_MODE:real}
+    # Fluxo activo: "scad" (Código de Crédito SCAD + SNGRH/MEX #2 na autenticação; MRF #6 desactivado)
+    fixation-mode: ${SCVD_FIXATION_MODE:scad}
+    mrf-enabled: ${SCVD_MRF_ENABLED:false}
     # Guia oficial SCVD: http://172.31.4.239:8085/scvd/services/api/v1.0 (override via SCVD_BASE_URL)
     base-url: ${SCVD_BASE_URL:http://172.31.4.239:8085/scvd/services/api/v1.0}
     connect-timeout-seconds: ${SCVD_CONNECT_TIMEOUT:10}

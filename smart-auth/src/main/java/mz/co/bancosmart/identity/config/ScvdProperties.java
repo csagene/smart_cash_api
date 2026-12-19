@@ -13,9 +13,15 @@ public class ScvdProperties {
     private String mode = "real";
 
     /**
-     * Modo de operação dos endpoints MRF de fixação ("real" ou "mock").
+     * Modo de operação dos pedidos de fixação: "scad" (padrão — usa Código de Crédito SCAD),
+     * "mock" ou "mrf" (desactivado enquanto endpoint MRF #6 devolver HTTP 500).
      */
-    private String fixationMode = "mock";
+    private String fixationMode = "scad";
+
+    /**
+     * Desactiva chamadas ao endpoint MRF #6 (fetchFixationFileDetailPendingConformanceByNuit) por defeito.
+     */
+    private boolean mrfEnabled = false;
 
     /**
      * Base URL do SCVD Gateway (ex.: http://172.31.4.239:8085/scvd/services/api/v1.0 ou https://scvd-mobile-api.rsig.gov.mz/scvd/services/api/v1.0).
@@ -53,6 +59,9 @@ public class ScvdProperties {
 
     public String getFixationMode() { return fixationMode; }
     public void setFixationMode(String fixationMode) { this.fixationMode = fixationMode; }
+
+    public boolean isMrfEnabled() { return mrfEnabled; }
+    public void setMrfEnabled(boolean mrfEnabled) { this.mrfEnabled = mrfEnabled; }
 
     public String getBaseUrl() { return baseUrl; }
     public void setBaseUrl(String baseUrl) { this.baseUrl = baseUrl; }

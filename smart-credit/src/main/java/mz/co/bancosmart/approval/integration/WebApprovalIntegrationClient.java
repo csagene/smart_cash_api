@@ -5,6 +5,10 @@ import io.github.resilience4j.retry.annotation.Retry;
 import mz.co.bancosmart.common.dto.ApiResponse;
 import mz.co.bancosmart.common.dto.AuditEventDto;
 import mz.co.bancosmart.common.dto.FaeDecisionCallbackRequest;
+import mz.co.bancosmart.common.dto.ScadTokenGenerateRequest;
+import mz.co.bancosmart.common.dto.ScadTokenGenerateResponse;
+import mz.co.bancosmart.common.dto.ScadTokenQueryResponse;
+import mz.co.bancosmart.common.dto.ScadTokenRequest;
 import mz.co.bancosmart.common.dto.ScvdFixationDecisionRequest;
 import mz.co.bancosmart.common.dto.ScvdFixationOrderDto;
 import mz.co.bancosmart.common.messaging.RabbitConstants;
@@ -99,6 +103,48 @@ public class WebApprovalIntegrationClient {
     public List<ScvdFixationOrderDto> fetchOrdersFallback(String nuit, Throwable ex) {
         log.warn("Fallback ao consultar pedidos SCVD para NUIT {}: {}", nuit, ex.getMessage());
         return List.of();
+    }
+
+    /**
+     * Gera um Código de Crédito SCAD (enviado por SMS ao FAE) via smart-auth.
+     */
+    @CircuitBreaker(name = "identityService")
+    public ScadTokenGenerateResponse generateScadCreditCode(String nuit, String organico,
+                                                            String numeroTelefone, boolean shareMyInfo) {
+        if (!remoteCallsEnabled) {
+            return new ScadTokenGenerateResponse("credsmart-MOCK01", nuit, "Mock SCAD token generated");
+        }
+        ApiResponse<ScadTokenGenerateResponse> res = identityRestClient.post()
+                .uri("/api/v1/identity/credit-codes/generate")
+                .header(RbacHelper.HEADER_INTERNAL_KEY, internalKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(new ScadTokenGenerateRequest("credito_funcionario", nuit, organico, numeroTelefone, shareMyInfo))
+                .retrieve()
+                .body(new ParameterizedTypeReference<>() {});
+        return res != null ? res.data() : null;
+    }
+
+    /**
+     * Valida e consome um Código de Crédito SCAD (uso único) via smart-auth.
+     */
+    @CircuitBreaker(name = "identityService")
+    public ScadTokenQueryResponse validateScadCreditCode(String creditCode) {
+        if (!remoteCallsEnabled) {
+            return new ScadTokenQueryResponse(
+                    creditCode, true, null, null, "credito_funcionario", null,
+                    "banco-smart", "smart-cash-app", String.valueOf(Instant.now().toEpochMilli()),
+                    "Mock SCAD token validated", null, null, null, null, null, null, null,
+                    "Activo", null, null, List.of(), null
+            );
+        }
+        ApiResponse<ScadTokenQueryResponse> res = identityRestClient.post()
+                .uri("/api/v1/identity/credit-codes/validate")
+                .header(RbacHelper.HEADER_INTERNAL_KEY, internalKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(new ScadTokenRequest(creditCode))
+                .retrieve()
+                .body(new ParameterizedTypeReference<>() {});
+        return res != null ? res.data() : null;
     }
 
     /**
