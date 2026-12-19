@@ -26,7 +26,7 @@ spring:
         - id: smart-credit
           uri: ${CREDIT_SERVICE_URL:lb://smart-credit}
           predicates:
-            - Path=/api/v1/simulations/**,/api/v1/credits/**,/api/v1/documents/**,/api/v1/compliance/**,/api/v1/web-approval/**
+            - Path=/api/v1/simulations/**,/api/v1/credit-types/**,/api/v1/credit-products/**,/api/v1/credits/**,/api/v1/documents/**,/api/v1/compliance/**,/api/v1/web-approval/**
         - id: smart-payments
           uri: ${PAYMENTS_SERVICE_URL:lb://smart-payments}
           predicates:

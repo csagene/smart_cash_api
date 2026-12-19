@@ -29,6 +29,7 @@ public class JwtAuthGlobalFilter implements GlobalFilter, Ordered {
             "/api/v1/agents/login",
             "/api/v1/identity/fae/",
             "/api/v1/identity/verify-biometrics",
+            "/api/v1/simulations/parameters",
             "/api/v1/web-approval/",
             "/actuator/",
             "/swagger-ui",
