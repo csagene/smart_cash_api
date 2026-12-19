@@ -5,6 +5,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.retry.annotation.Retry;
+import mz.co.bancosmart.common.dto.MrfConformanceUpdateRequest;
+import mz.co.bancosmart.common.dto.MrfFixationFileDetailDto;
+import mz.co.bancosmart.common.dto.ScadTokenGenerateRequest;
+import mz.co.bancosmart.common.dto.ScadTokenGenerateResponse;
+import mz.co.bancosmart.common.dto.ScadTokenQueryResponse;
+import mz.co.bancosmart.common.dto.ScadTokenRequest;
 import mz.co.bancosmart.common.dto.ScvdFixationDecisionRequest;
 import mz.co.bancosmart.common.dto.ScvdFixationOrderDto;
 import mz.co.bancosmart.common.dto.ScvdFixationSubmitRequest;
@@ -24,20 +30,25 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 /**
- * Adaptador oficial HTTP/OAuth2 para o SCVD (CEDSIF, IP):
- * - Endpoints já confirmados (mode=real):
- *   1. POST /authws/oauth/token (OAuth2 password grant + Basic Auth, com cache de token)
- *   2. GET  /pews/sngrhpublicemployee/findPublicEmployeeDetailsAssignmentByNuit/{nuit}
- *   3. POST /biometricws/biometric/validate-document (multipart/form-data: File + Document JSON)
- * - Endpoints de Pedidos de Fixação (fixationMode=mock por defeito até recebermos os curls oficiais;
- *   ao mudar para fixationMode=real, chama directamente os caminhos configurados em ScvdProperties).
+ * Adaptador oficial HTTP/OAuth2 para o SCVD (CEDSIF, IP) conforme Guia Técnico de Integração SCVD:
+ * 1. POST /authws/oauth/token (OAuth2 password grant + cache + renovação automática em 401)
+ * 2. POST /pews/scad/tokens/generate
+ * 3. POST /pews/scad/tokens/query
+ * 4. POST /pews/scad/tokens/validate
+ * 5. GET  /pews/sngrhpublicemployee/findPublicEmployeeDetailsAssignmentWithEarningsByNuit/{nuit}
+ * 6. GET  /pews/mrfpublicemployee/fetchFixationFileDetailPendingConformanceByNuit/{nuit}
+ * 7. POST /pews/mrfpublicemployee/updateFixationFileDetailWithApprovedConformance
+ * 8. POST /biometricws/biometric/validate-document
  */
 @Component
 @ConditionalOnProperty(name = "bancosmart.scvd.mode", havingValue = "real", matchIfMissing = true)
@@ -64,11 +75,11 @@ public class RealScvdGatewayAdapter implements CedsifGatewayAdapter {
     @org.springframework.context.annotation.Configuration
     static class ScvdHttpTimeoutConfig {
         @org.springframework.context.annotation.Bean
-        org.springframework.boot.web.client.RestClientCustomizer scvdTimeoutCustomizer() {
+        org.springframework.boot.web.client.RestClientCustomizer scvdTimeoutCustomizer(ScvdProperties props) {
             return builder -> {
                 SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-                factory.setConnectTimeout(java.time.Duration.ofSeconds(10));
-                factory.setReadTimeout(java.time.Duration.ofSeconds(30));
+                factory.setConnectTimeout(Duration.ofSeconds(props.getConnectTimeoutSeconds()));
+                factory.setReadTimeout(Duration.ofSeconds(props.getReadTimeoutSeconds()));
                 builder.requestFactory(factory);
             };
         }
@@ -106,45 +117,66 @@ public class RealScvdGatewayAdapter implements CedsifGatewayAdapter {
         return cachedAccessToken;
     }
 
+    private synchronized void invalidateToken() {
+        this.cachedAccessToken = null;
+        this.tokenExpiresAt = Instant.EPOCH;
+    }
+
+    /**
+     * Executa uma chamada autenticada com renovação automática do token OAuth2 caso receba HTTP 401.
+     */
+    private <T> T executeWithAutoRefresh(Function<String, T> call) {
+        String bearer = getAccessToken();
+        try {
+            return call.apply(bearer);
+        } catch (RestClientResponseException ex) {
+            if (ex.getStatusCode().value() == 401) {
+                log.warn("SCVD retornou 401 Unauthorized; a renovar token OAuth2 automaticamente...");
+                invalidateToken();
+                String refreshed = getAccessToken();
+                return call.apply(refreshed);
+            }
+            throw ex;
+        }
+    }
+
+    // ==================== 5. CONSULTA FAE + RENDIMENTO (SNGRH + MEX) ====================
+
     @Override
     @CircuitBreaker(name = "scvd")
     @Retry(name = "scvd")
     public PublicEmployeeResult findPublicEmployeeByNuit(String nuit) {
-        String bearer = getAccessToken();
         try {
-            JsonNode response = restClient.get()
+            JsonNode response = executeWithAutoRefresh(bearer -> restClient.get()
                     .uri(props.getPublicEmployeePath(), nuit)
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearer)
-                    .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
                     .accept(MediaType.APPLICATION_JSON)
                     .retrieve()
-                    .body(JsonNode.class);
+                    .body(JsonNode.class));
 
             if (response == null || response.isEmpty()) {
                 return new PublicEmployeeResult(false, false, nuit, "", "",
                         BigDecimal.ZERO, BigDecimal.ZERO, Collections.emptyMap());
             }
 
-            JsonNode data = response.has("data") && response.get("data").isObject()
-                    ? response.get("data")
-                    : response;
+            // Suporta o envelope oficial { "success": { "content": { ... } } } e formato legado { "data": { ... } }
+            JsonNode data = unwrapEmployeeContent(response);
 
             String fullName = firstText(data, "fullName", "name", "employeeName", "nome", "nomeCompleto");
-            String employer = firstText(data, "organicUnitName", "organicUnit", "employerEntity",
-                    "institution", "ministry", "entidadeEmpregadora", "orgao");
-            if (employer.isBlank() && data.has("assignment") && data.get("assignment").isObject()) {
-                employer = firstText(data.get("assignment"), "organicUnitName", "organicUnit", "institution", "name");
-            }
-
+            String employer = extractEmployer(data);
             boolean active = parseActiveFlag(data);
-            BigDecimal netIncome = firstDecimal(data, "netMonthlyIncome", "netIncome", "rendimentoLiquido", "salarioLiquido");
-            BigDecimal margin = firstDecimal(data, "availableConsignableMargin", "consignableMargin", "margemConsignavel");
+
+            // rendimentoMensal (MEX) é opcional caso o FAE não tenha recibo recente
+            BigDecimal netIncome = firstDecimal(data,
+                    "rendimentoMensal", "netMonthlyIncome", "netIncome", "rendimentoLiquido", "salarioLiquido");
+            BigDecimal margin = firstDecimal(data,
+                    "availableConsignableMargin", "consignableMargin", "margemConsignavel");
             if (margin.compareTo(BigDecimal.ZERO) == 0 && netIncome.compareTo(BigDecimal.ZERO) > 0) {
-                margin = netIncome.multiply(new BigDecimal("0.33"));
+                margin = netIncome.multiply(new BigDecimal("0.33")).setScale(2, RoundingMode.HALF_UP);
             }
 
             Map<String, Object> raw = toMap(response);
-            boolean found = !fullName.isBlank() || !raw.isEmpty();
+            boolean found = !fullName.isBlank() || (data.hasNonNull("nuit") && !data.get("nuit").asText().isBlank());
 
             return new PublicEmployeeResult(found, active, nuit, fullName, employer, netIncome, margin, raw);
         } catch (RestClientResponseException ex) {
@@ -153,18 +185,110 @@ public class RealScvdGatewayAdapter implements CedsifGatewayAdapter {
                 return new PublicEmployeeResult(false, false, nuit, "", "",
                         BigDecimal.ZERO, BigDecimal.ZERO, Collections.emptyMap());
             }
-            if (ex.getStatusCode().value() == 401) {
-                cachedAccessToken = null;
-            }
             throw ex;
         }
     }
+
+    // ==================== 2, 3, 4. CÓDIGO DE CRÉDITO SCAD ====================
+
+    @Override
+    @CircuitBreaker(name = "scvd")
+    @Retry(name = "scvd")
+    public ScadTokenGenerateResponse generateCreditCode(ScadTokenGenerateRequest request) {
+        Map<String, Object> payload = Map.of(
+                "escopo", request.resolvedEscopo(),
+                "nuit", request.nuit(),
+                "organico", request.organico(),
+                "numeroTelefone", request.numeroTelefone(),
+                "shareMyInfo", request.resolvedShareMyInfo()
+        );
+        return executeWithAutoRefresh(bearer -> restClient.post()
+                .uri(props.getScadGeneratePath())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearer)
+                .contentType(MediaType.APPLICATION_JSON)
+                .accept(MediaType.APPLICATION_JSON)
+                .body(payload)
+                .retrieve()
+                .body(ScadTokenGenerateResponse.class));
+    }
+
+    @Override
+    @CircuitBreaker(name = "scvd")
+    public ScadTokenQueryResponse queryCreditCode(String token) {
+        return executeWithAutoRefresh(bearer -> restClient.post()
+                .uri(props.getScadQueryPath())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearer)
+                .contentType(MediaType.APPLICATION_JSON)
+                .accept(MediaType.APPLICATION_JSON)
+                .body(new ScadTokenRequest(token))
+                .retrieve()
+                .body(ScadTokenQueryResponse.class));
+    }
+
+    @Override
+    @CircuitBreaker(name = "scvd")
+    public ScadTokenQueryResponse validateCreditCode(String token) {
+        return executeWithAutoRefresh(bearer -> restClient.post()
+                .uri(props.getScadValidatePath())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearer)
+                .contentType(MediaType.APPLICATION_JSON)
+                .accept(MediaType.APPLICATION_JSON)
+                .body(new ScadTokenRequest(token))
+                .retrieve()
+                .body(ScadTokenQueryResponse.class));
+    }
+
+    // ==================== 6 & 7. MRF FIXAÇÃO PENDENTE & CONFORMIDADE ====================
+
+    @Override
+    @CircuitBreaker(name = "scvd")
+    @Retry(name = "scvd")
+    public List<MrfFixationFileDetailDto> fetchPendingConformanceByNuit(String nuit) {
+        JsonNode response = executeWithAutoRefresh(bearer -> restClient.get()
+                .uri(props.getMrfPendingConformancePath(), nuit)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearer)
+                .accept(MediaType.APPLICATION_JSON)
+                .retrieve()
+                .body(JsonNode.class));
+
+        if (response == null || response.isNull()) {
+            return List.of();
+        }
+        JsonNode arrayNode = response.isArray() ? response
+                : (response.has("data") && response.get("data").isArray() ? response.get("data") : null);
+        if (arrayNode == null) {
+            return List.of();
+        }
+        return objectMapper.convertValue(arrayNode, new TypeReference<>() {});
+    }
+
+    @Override
+    @CircuitBreaker(name = "scvd")
+    public Map<String, Object> updateFixationConformance(MrfConformanceUpdateRequest request) {
+        JsonNode response = executeWithAutoRefresh(bearer -> restClient.post()
+                .uri(props.getMrfApproveConformancePath())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearer)
+                .contentType(MediaType.APPLICATION_JSON)
+                .accept(MediaType.APPLICATION_JSON)
+                .body(request)
+                .retrieve()
+                .body(JsonNode.class));
+
+        if (response == null || response.isNull()) {
+            return Map.of("status", "UPDATED");
+        }
+        if (response.isObject()) {
+            return toMap(response);
+        }
+        return Map.of("message", response.asText());
+    }
+
+    // ==================== 8. VALIDAÇÃO BIOMÉTRICA FACIAL ====================
 
     @Override
     @CircuitBreaker(name = "scvd")
     @Retry(name = "scvd")
     public ScvdBiometricResult validateBiometricsWithScvd(String nuit, byte[] imageBytes, String filename) {
-        String bearer = getAccessToken();
         String safeFilename = (filename == null || filename.isBlank()) ? "selfie.jpg" : filename;
         String documentJson = "{\"code\":\"" + nuit + "\",\"type\":{\"code\":\"NUIT\"}}";
 
@@ -183,13 +307,13 @@ public class RealScvdGatewayAdapter implements CedsifGatewayAdapter {
         multipartBody.add("Document", documentJson);
 
         try {
-            JsonNode response = restClient.post()
+            JsonNode response = executeWithAutoRefresh(bearer -> restClient.post()
                     .uri(props.getBiometricValidatePath())
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearer)
                     .contentType(MediaType.MULTIPART_FORM_DATA)
                     .body(multipartBody)
                     .retrieve()
-                    .body(JsonNode.class);
+                    .body(JsonNode.class));
 
             Map<String, Object> raw = toMap(response);
             boolean validated = parseBiometricValid(response);
@@ -201,9 +325,6 @@ public class RealScvdGatewayAdapter implements CedsifGatewayAdapter {
 
             return new ScvdBiometricResult(validated, score, msg, raw);
         } catch (RestClientResponseException ex) {
-            if (ex.getStatusCode().value() == 401) {
-                cachedAccessToken = null;
-            }
             if (ex.getStatusCode().is4xxClientError()) {
                 log.warn("SCVD rejeitou validação biométrica para NUIT {}: HTTP {}", nuit, ex.getStatusCode().value());
                 return new ScvdBiometricResult(false, null,
@@ -214,23 +335,14 @@ public class RealScvdGatewayAdapter implements CedsifGatewayAdapter {
         }
     }
 
+    // ==================== ORQUESTRAÇÃO DE PEDIDOS DE FIXAÇÃO ====================
+
     @Override
     @CircuitBreaker(name = "scvd")
     @Retry(name = "scvd")
     public ScvdFixationOrderDto submitFixationOrder(ScvdFixationSubmitRequest request) {
-        if (!"real".equalsIgnoreCase(props.getFixationMode())) {
-            return mockFixationStore.submit(request);
-        }
-        String bearer = getAccessToken();
-        JsonNode response = restClient.post()
-                .uri(props.getFixationSubmitPath())
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearer)
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(request)
-                .retrieve()
-                .body(JsonNode.class);
-        return parseFixationOrder(response, request.nuit(), request.requestedAmountMzn(),
-                request.termMonths(), request.monthlyInstallmentMzn(), "PENDING_FAE_APPROVAL");
+        // Mantém fallback local para submissão caso o banco submeta via ficheiro MRF / batch
+        return mockFixationStore.submit(request);
     }
 
     @Override
@@ -240,72 +352,94 @@ public class RealScvdGatewayAdapter implements CedsifGatewayAdapter {
         if (!"real".equalsIgnoreCase(props.getFixationMode())) {
             return mockFixationStore.listByNuit(nuit);
         }
-        String bearer = getAccessToken();
-        JsonNode response = restClient.get()
-                .uri(props.getFixationListByNuitPath(), nuit)
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearer)
-                .accept(MediaType.APPLICATION_JSON)
-                .retrieve()
-                .body(JsonNode.class);
-
-        if (response == null) return List.of();
-        JsonNode arrayNode = response.isArray() ? response
-                : (response.has("data") && response.get("data").isArray() ? response.get("data") : null);
-        if (arrayNode == null) return List.of();
-
-        List<ScvdFixationOrderDto> result = new ArrayList<>();
-        for (JsonNode item : arrayNode) {
-            result.add(parseFixationOrder(item, nuit, null, 0, null, "PENDING_FAE_APPROVAL"));
+        List<MrfFixationFileDetailDto> pending = fetchPendingConformanceByNuit(nuit);
+        List<ScvdFixationOrderDto> mapped = new ArrayList<>();
+        for (MrfFixationFileDetailDto d : pending) {
+            int months = d.fixationDurationInMonths() != null ? d.fixationDurationInMonths() : 12;
+            BigDecimal installment = d.value() != null ? d.value() : BigDecimal.ZERO;
+            mapped.add(new ScvdFixationOrderDto(
+                    d.bankReference() != null ? d.bankReference() : "MRF-" + nuit,
+                    d.employeeNuit() != null ? d.employeeNuit() : nuit,
+                    d.bankDescripion() != null ? d.bankDescripion() : "Banco Smart",
+                    installment.multiply(BigDecimal.valueOf(months)),
+                    months,
+                    installment,
+                    d.conformanceStatusSCVD() != null ? d.conformanceStatusSCVD() : "PENDING_CONFORMANCE",
+                    Instant.now(),
+                    objectMapper.convertValue(d, new TypeReference<>() {})
+            ));
         }
-        return result;
+        return mapped;
     }
 
     @Override
     @CircuitBreaker(name = "scvd")
-    @Retry(name = "scvd")
     public ScvdFixationOrderDto decideFixationOrder(String scvdOrderId, ScvdFixationDecisionRequest request) {
         if (!"real".equalsIgnoreCase(props.getFixationMode())) {
             return mockFixationStore.decide(scvdOrderId, request);
         }
-        String bearer = getAccessToken();
         boolean isApprove = "APPROVE".equalsIgnoreCase(request.decision());
-        String path = isApprove ? props.getFixationApprovePath() : props.getFixationRejectPath();
+        String conformanceStatus = isApprove ? "APPROVED_CONFORMANCE" : "REJECTED_CONFORMANCE";
 
-        JsonNode response = restClient.post()
-                .uri(path, scvdOrderId)
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearer)
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(request)
-                .retrieve()
-                .body(JsonNode.class);
+        List<MrfFixationFileDetailDto> pending = fetchPendingConformanceByNuit(request.nuit());
+        MrfFixationFileDetailDto target = pending.stream()
+                .filter(p -> scvdOrderId.equalsIgnoreCase(p.bankReference()))
+                .findFirst()
+                .orElse(pending.isEmpty() ? null : pending.get(0));
 
-        return parseFixationOrder(response, request.nuit(), null, 0, null,
-                isApprove ? "APPROVED_BY_FAE" : "REJECTED_BY_FAE");
-    }
+        MrfFixationFileDetailDto updatedDetail = target != null
+                ? new MrfFixationFileDetailDto(
+                        target.employeeNuit(), target.organicCode(), target.bankReference(),
+                        target.bankDescripion(), target.value(), target.startDate(), target.endDate(),
+                        target.operation(), conformanceStatus, target.creationDate(),
+                        target.deductionTypeCode(), target.state(), target.active(),
+                        target.createdBy(), target.fixationDurationInMonths())
+                : new MrfFixationFileDetailDto(
+                        request.nuit(), null, scvdOrderId, "Banco Smart",
+                        BigDecimal.ZERO, null, null, "FIXACAO", conformanceStatus,
+                        Instant.now().toString(), "455", "ACTIVO", true, 1L, 12);
 
-    private ScvdFixationOrderDto parseFixationOrder(JsonNode node, String fallbackNuit,
-                                                    BigDecimal fallbackAmount, int fallbackTerm,
-                                                    BigDecimal fallbackInstallment, String fallbackStatus) {
-        JsonNode data = (node != null && node.has("data") && node.get("data").isObject()) ? node.get("data") : node;
-        String orderId = firstText(data, "scvdOrderId", "orderId", "id", "reference", "code");
-        String nuit = firstText(data, "nuit", "employeeNuit");
-        String institution = firstText(data, "institutionName", "bankName", "institution");
-        BigDecimal amount = firstDecimal(data, "requestedAmountMzn", "amount", "montante");
-        BigDecimal installment = firstDecimal(data, "monthlyInstallmentMzn", "installment", "prestacao");
-        int term = (data != null && data.hasNonNull("termMonths")) ? data.get("termMonths").asInt(fallbackTerm) : fallbackTerm;
-        String status = firstText(data, "status", "state", "estado");
+        Map<String, Object> mrfRes = updateFixationConformance(
+                new MrfConformanceUpdateRequest(List.of(updatedDetail)));
 
         return new ScvdFixationOrderDto(
-                orderId.isBlank() ? "SCVD-UNKNOWN" : orderId,
-                nuit.isBlank() ? fallbackNuit : nuit,
-                institution.isBlank() ? "Banco Smart" : institution,
-                amount.compareTo(BigDecimal.ZERO) > 0 ? amount : fallbackAmount,
-                term,
-                installment.compareTo(BigDecimal.ZERO) > 0 ? installment : fallbackInstallment,
-                status.isBlank() ? fallbackStatus : status,
+                updatedDetail.bankReference(),
+                updatedDetail.employeeNuit(),
+                updatedDetail.bankDescripion() != null ? updatedDetail.bankDescripion() : "Banco Smart",
+                updatedDetail.value(),
+                updatedDetail.fixationDurationInMonths() != null ? updatedDetail.fixationDurationInMonths() : 12,
+                updatedDetail.value(),
+                conformanceStatus,
                 Instant.now(),
-                toMap(node)
+                mrfRes
         );
+    }
+
+    // ==================== HELPERS DE PARSING ====================
+
+    private JsonNode unwrapEmployeeContent(JsonNode response) {
+        if (response.has("success") && response.get("success").isObject()
+                && response.get("success").has("content") && response.get("success").get("content").isObject()) {
+            return response.get("success").get("content");
+        }
+        if (response.has("data") && response.get("data").isObject()) {
+            return response.get("data");
+        }
+        return response;
+    }
+
+    private String extractEmployer(JsonNode data) {
+        String employer = firstText(data, "organicDescription", "organicUnitName", "organicUnit",
+                "employerEntity", "institution", "ministry", "entidadeEmpregadora", "orgao");
+        if (employer.isBlank() && data.has("assignments") && data.get("assignments").isArray()
+                && !data.get("assignments").isEmpty()) {
+            JsonNode first = data.get("assignments").get(0);
+            employer = firstText(first, "organicDescription", "organicUnitName", "organicCode");
+        }
+        if (employer.isBlank() && data.has("assignment") && data.get("assignment").isObject()) {
+            employer = firstText(data.get("assignment"), "organicDescription", "organicUnitName", "organicUnit", "name");
+        }
+        return employer;
     }
 
     private String firstText(JsonNode node, String... fields) {
@@ -334,6 +468,13 @@ public class RealScvdGatewayAdapter implements CedsifGatewayAdapter {
         if (node == null) return false;
         if (node.hasNonNull("active")) return node.get("active").asBoolean(true);
         if (node.hasNonNull("activeEmployment")) return node.get("activeEmployment").asBoolean(true);
+        if (node.has("assignments") && node.get("assignments").isArray() && !node.get("assignments").isEmpty()) {
+            String assignStatus = firstText(node.get("assignments").get(0), "assignmentStatus", "status");
+            if (!assignStatus.isBlank()) {
+                String upper = assignStatus.toUpperCase();
+                return !upper.contains("INACT") && !upper.contains("SUSP") && !upper.contains("CANCEL");
+            }
+        }
         String status = firstText(node, "status", "state", "situacao");
         if (!status.isBlank()) {
             String upper = status.toUpperCase();

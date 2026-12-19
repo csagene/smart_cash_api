@@ -38,15 +38,20 @@ bancosmart:
     internal-key: ${INTERNAL_SERVICE_KEY:BancoSmart-Internal-Service-Key-2026}
   scvd:
     mode: ${SCVD_MODE:real}
-    fixation-mode: ${SCVD_FIXATION_MODE:mock}
-    base-url: ${SCVD_BASE_URL:https://scvd-mobile-api.rsig.gov.mz/scvd/services/api/v1.0}
+    fixation-mode: ${SCVD_FIXATION_MODE:real}
+    # Guia oficial SCVD: http://172.31.4.239:8085/scvd/services/api/v1.0 (override via SCVD_BASE_URL)
+    base-url: ${SCVD_BASE_URL:http://172.31.4.239:8085/scvd/services/api/v1.0}
+    connect-timeout-seconds: ${SCVD_CONNECT_TIMEOUT:10}
+    read-timeout-seconds: ${SCVD_READ_TIMEOUT:35}
     auth-path: /authws/oauth/token
     biometric-validate-path: /biometricws/biometric/validate-document
-    public-employee-path: /pews/sngrhpublicemployee/findPublicEmployeeDetailsAssignmentByNuit/{nuit}
+    scad-generate-path: /pews/scad/tokens/generate
+    scad-query-path: /pews/scad/tokens/query
+    scad-validate-path: /pews/scad/tokens/validate
+    public-employee-path: /pews/sngrhpublicemployee/findPublicEmployeeDetailsAssignmentWithEarningsByNuit/{nuit}
+    mrf-pending-conformance-path: /pews/mrfpublicemployee/fetchFixationFileDetailPendingConformanceByNuit/{nuit}
+    mrf-approve-conformance-path: /pews/mrfpublicemployee/updateFixationFileDetailWithApprovedConformance
     fixation-submit-path: ${SCVD_FIXATION_SUBMIT_PATH:/fixationws/fixation/submit}
-    fixation-list-by-nuit-path: ${SCVD_FIXATION_LIST_PATH:/fixationws/fixation/by-nuit/{nuit}}
-    fixation-approve-path: ${SCVD_FIXATION_APPROVE_PATH:/fixationws/fixation/{orderId}/approve}
-    fixation-reject-path: ${SCVD_FIXATION_REJECT_PATH:/fixationws/fixation/{orderId}/reject}
     basic-auth: ${SCVD_BASIC_AUTH:c2N2ZC1hcGk6c2N2ZGFwaQ==}
     username: ${SCVD_USERNAME:000000000}
     password: ${SCVD_PASSWORD:scvd2022}

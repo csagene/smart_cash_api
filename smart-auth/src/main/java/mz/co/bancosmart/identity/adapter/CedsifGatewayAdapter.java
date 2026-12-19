@@ -1,5 +1,10 @@
 package mz.co.bancosmart.identity.adapter;
 
+import mz.co.bancosmart.common.dto.MrfConformanceUpdateRequest;
+import mz.co.bancosmart.common.dto.MrfFixationFileDetailDto;
+import mz.co.bancosmart.common.dto.ScadTokenGenerateRequest;
+import mz.co.bancosmart.common.dto.ScadTokenGenerateResponse;
+import mz.co.bancosmart.common.dto.ScadTokenQueryResponse;
 import mz.co.bancosmart.common.dto.ScvdFixationDecisionRequest;
 import mz.co.bancosmart.common.dto.ScvdFixationOrderDto;
 import mz.co.bancosmart.common.dto.ScvdFixationSubmitRequest;
@@ -10,9 +15,10 @@ import java.util.Map;
 
 /**
  * Porta de integração com o SCVD (CEDSIF, IP) — Fonte de Verdade para:
- * 1. Consulta de Funcionário Público (FAE), KYC e rendimento para simulação;
+ * 1. Consulta de Funcionário Público (FAE), vinculações (SNGRH) e rendimento mensal líquido (MEX);
  * 2. Validação biométrica facial remota (/biometricws/biometric/validate-document);
- * 3. Gestão de Pedidos de Fixação (Submeter, Listar pedidos submetidos, Aprovar e Rejeitar no SCVD).
+ * 3. Código de Crédito SCAD (/pews/scad/tokens/generate, /query, /validate);
+ * 4. Pedidos de Fixação Pendentes e Aprovação de Conformidade no MRF.
  */
 public interface CedsifGatewayAdapter {
 
@@ -20,6 +26,19 @@ public interface CedsifGatewayAdapter {
 
     ScvdBiometricResult validateBiometricsWithScvd(String nuit, byte[] imageBytes, String filename);
 
+    // Código de Crédito SCAD (Guia SCVD secções 4.2, 4.3, 4.4)
+    ScadTokenGenerateResponse generateCreditCode(ScadTokenGenerateRequest request);
+
+    ScadTokenQueryResponse queryCreditCode(String token);
+
+    ScadTokenQueryResponse validateCreditCode(String token);
+
+    // MRF Fixação Pendente e Conformidade (Guia SCVD secções 4.6 e 4.7)
+    List<MrfFixationFileDetailDto> fetchPendingConformanceByNuit(String nuit);
+
+    Map<String, Object> updateFixationConformance(MrfConformanceUpdateRequest request);
+
+    // Orquestração de Pedidos de Fixação
     ScvdFixationOrderDto submitFixationOrder(ScvdFixationSubmitRequest request);
 
     List<ScvdFixationOrderDto> listFixationOrdersByNuit(String nuit);
