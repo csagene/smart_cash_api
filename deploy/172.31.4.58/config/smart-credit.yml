@@ -1,0 +1,39 @@
+# Configuração Externa — smart-credit (Simulador, Parametrização, GED, AML/KYC & Aprovação)
+server:
+  port: ${CREDIT_PORT:8082}
+
+spring:
+  application:
+    name: smart-credit
+  datasource:
+    # Para PostgreSQL persistente, altere para: jdbc:postgresql://127.0.0.1:5432/credit_db
+    url: ${CREDIT_DB_URL:jdbc:h2:mem:credit_db;MODE=PostgreSQL;DB_CLOSE_DELAY=-1}
+    username: ${CREDIT_DB_USER:sa}
+    password: ${CREDIT_DB_PASS:}
+
+bancosmart:
+  messaging:
+    rabbitmq-enabled: ${RABBITMQ_ENABLED:false}
+  integration:
+    remote-calls-enabled: ${REMOTE_CALLS_ENABLED:true}
+  bank:
+    mode: ${BANK_INTEGRATION_MODE:mock}
+  services:
+    identity-url: ${IDENTITY_SERVICE_URL:http://127.0.0.1:8081}
+    credit-url: ${CREDIT_SERVICE_URL:http://127.0.0.1:8082}
+    approval-url: ${CREDIT_SERVICE_URL:http://127.0.0.1:8082}
+  security:
+    jwt-secret: ${JWT_SECRET:BancoSmart-Prod-172-31-4-58-SuperSecret-HMAC256-Key!!}
+    enforce-rbac: ${ENFORCE_RBAC:true}
+    internal-key: ${INTERNAL_SERVICE_KEY:BancoSmart-Internal-Service-Key-2026-Prod}
+
+eureka:
+  client:
+    enabled: ${EUREKA_ENABLED:true}
+    register-with-eureka: ${EUREKA_ENABLED:true}
+    fetch-registry: ${EUREKA_ENABLED:true}
+    service-url:
+      defaultZone: ${EUREKA_URL:http://127.0.0.1:8761/eureka/}
+  instance:
+    ip-address: ${SERVER_HOST:172.31.4.58}
+    prefer-ip-address: true

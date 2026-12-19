@@ -1,0 +1,50 @@
+# Configuração Externa — smart-gateway (API Gateway em 172.31.4.58:8080)
+server:
+  port: ${GATEWAY_PORT:8080}
+
+spring:
+  application:
+    name: smart-gateway
+  cloud:
+    gateway:
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowedOrigins: "*"
+            allowedMethods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
+            allowedHeaders: "*"
+      routes:
+        - id: smart-auth
+          uri: ${AUTH_SERVICE_URL:lb://smart-auth}
+          predicates:
+            - Path=/api/v1/identity/**,/api/v1/agents/**,/api/v1/users/**
+        - id: smart-credit
+          uri: ${CREDIT_SERVICE_URL:lb://smart-credit}
+          predicates:
+            - Path=/api/v1/simulations/**,/api/v1/credit-types/**,/api/v1/credit-products/**,/api/v1/credits/**,/api/v1/documents/**,/api/v1/compliance/**,/api/v1/web-approval/**
+        - id: smart-payments
+          uri: ${PAYMENTS_SERVICE_URL:lb://smart-payments}
+          predicates:
+            - Path=/api/v1/disbursements/**,/api/v1/audit/**
+
+eureka:
+  client:
+    enabled: ${EUREKA_ENABLED:true}
+    register-with-eureka: ${EUREKA_ENABLED:true}
+    fetch-registry: ${EUREKA_ENABLED:true}
+    service-url:
+      defaultZone: ${EUREKA_URL:http://127.0.0.1:8761/eureka/}
+  instance:
+    ip-address: ${SERVER_HOST:172.31.4.58}
+    prefer-ip-address: true
+
+bancosmart:
+  security:
+    enforce-jwt: ${ENFORCE_JWT:true}
+    jwt-secret: ${JWT_SECRET:BancoSmart-Prod-172-31-4-58-SuperSecret-HMAC256-Key!!}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,gateway

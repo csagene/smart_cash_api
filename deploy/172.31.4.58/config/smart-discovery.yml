@@ -1,0 +1,23 @@
+# Configuração Externa — smart-discovery (Eureka Server em 172.31.4.58)
+server:
+  port: ${EUREKA_PORT:8761}
+
+spring:
+  application:
+    name: smart-discovery
+
+eureka:
+  instance:
+    hostname: ${SERVER_HOST:172.31.4.58}
+    prefer-ip-address: true
+  client:
+    register-with-eureka: false
+    fetch-registry: false
+    service-url:
+      defaultZone: http://${SERVER_HOST:172.31.4.58}:${EUREKA_PORT:8761}/eureka/
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics

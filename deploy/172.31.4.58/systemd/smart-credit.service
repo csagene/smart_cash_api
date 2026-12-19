@@ -1,0 +1,15 @@
+[Unit]
+Description=Banco Smart - Credit, Parameterization, GED & Bank Approval (:8082)
+After=network.target smart-discovery.service
+Wants=smart-discovery.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/banco-smart
+EnvironmentFile=/opt/banco-smart/config/.env.172.31.4.58
+ExecStart=/opt/jdk/amazon-corretto-21.0.1.12.1-linux-x64/bin/java -Xms128m -Xmx512m -jar /opt/banco-smart/jars/smart-credit.jar --spring.config.additional-location=file:/opt/banco-smart/config/smart-credit.yml
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

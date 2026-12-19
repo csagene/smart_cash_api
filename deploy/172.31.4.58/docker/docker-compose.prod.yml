@@ -1,0 +1,188 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: bancosmart-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:-bancosmart}
+      POSTGRES_PASSWORD: ${DB_PASS:-BancoSmart2026!}
+      POSTGRES_DB: auth_db
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init-dbs.sql:/docker-entrypoint-initdb.d/init-dbs.sql:ro
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-bancosmart}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: bancosmart-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-bancosmart}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-BancoSmartRabbit2026!}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  smart-discovery:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.jar
+      args:
+        JAR_FILE: jars/smart-discovery.jar
+    container_name: bancosmart-discovery
+    restart: unless-stopped
+    volumes:
+      - ../config:/app/config:ro
+    ports:
+      - "${EUREKA_PORT:-8761}:8761"
+    environment:
+      SPRING_CONFIG_ADDITIONAL_LOCATION: file:/app/config/smart-discovery.yml
+      SERVER_HOST: smart-discovery
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8761/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  smart-auth:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.jar
+      args:
+        JAR_FILE: jars/smart-auth.jar
+    container_name: bancosmart-auth
+    restart: unless-stopped
+    volumes:
+      - ../config:/app/config:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      smart-discovery:
+        condition: service_healthy
+    ports:
+      - "${AUTH_PORT:-8081}:8081"
+    environment:
+      SPRING_CONFIG_ADDITIONAL_LOCATION: file:/app/config/smart-auth.yml
+      AUTH_DB_URL: jdbc:postgresql://postgres:5432/auth_db
+      AUTH_DB_USER: ${DB_USER:-bancosmart}
+      AUTH_DB_PASS: ${DB_PASS:-BancoSmart2026!}
+      EUREKA_URL: http://smart-discovery:8761/eureka/
+      RABBITMQ_ENABLED: "true"
+      RABBIT_AUTOCONFIG_EXCLUDE: ""
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER:-bancosmart}
+      RABBITMQ_PASS: ${RABBITMQ_PASS:-BancoSmartRabbit2026!}
+      JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY}
+      SCVD_BASE_URL: ${SCVD_BASE_URL:-http://172.31.4.239:8085/scvd/services/api/v1.0}
+
+  smart-credit:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.jar
+      args:
+        JAR_FILE: jars/smart-credit.jar
+    container_name: bancosmart-credit
+    restart: unless-stopped
+    volumes:
+      - ../config:/app/config:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      smart-discovery:
+        condition: service_healthy
+    ports:
+      - "${CREDIT_PORT:-8082}:8082"
+    environment:
+      SPRING_CONFIG_ADDITIONAL_LOCATION: file:/app/config/smart-credit.yml
+      CREDIT_DB_URL: jdbc:postgresql://postgres:5432/credit_db
+      CREDIT_DB_USER: ${DB_USER:-bancosmart}
+      CREDIT_DB_PASS: ${DB_PASS:-BancoSmart2026!}
+      EUREKA_URL: http://smart-discovery:8761/eureka/
+      IDENTITY_SERVICE_URL: http://smart-auth:8081
+      CREDIT_SERVICE_URL: http://smart-credit:8082
+      RABBITMQ_ENABLED: "true"
+      RABBIT_AUTOCONFIG_EXCLUDE: ""
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER:-bancosmart}
+      RABBITMQ_PASS: ${RABBITMQ_PASS:-BancoSmartRabbit2026!}
+      JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY}
+
+  smart-payments:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.jar
+      args:
+        JAR_FILE: jars/smart-payments.jar
+    container_name: bancosmart-payments
+    restart: unless-stopped
+    volumes:
+      - ../config:/app/config:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      smart-discovery:
+        condition: service_healthy
+    ports:
+      - "${PAYMENTS_PORT:-8083}:8083"
+    environment:
+      SPRING_CONFIG_ADDITIONAL_LOCATION: file:/app/config/smart-payments.yml
+      PAYMENTS_DB_URL: jdbc:postgresql://postgres:5432/payments_db
+      PAYMENTS_DB_USER: ${DB_USER:-bancosmart}
+      PAYMENTS_DB_PASS: ${DB_PASS:-BancoSmart2026!}
+      EUREKA_URL: http://smart-discovery:8761/eureka/
+      CREDIT_SERVICE_URL: http://smart-credit:8082
+      RABBITMQ_ENABLED: "true"
+      RABBIT_AUTOCONFIG_EXCLUDE: ""
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER:-bancosmart}
+      RABBITMQ_PASS: ${RABBITMQ_PASS:-BancoSmartRabbit2026!}
+      JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY}
+
+  smart-gateway:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.jar
+      args:
+        JAR_FILE: jars/smart-gateway.jar
+    container_name: bancosmart-gateway
+    restart: unless-stopped
+    volumes:
+      - ../config:/app/config:ro
+    depends_on:
+      smart-discovery:
+        condition: service_healthy
+      smart-auth:
+        condition: service_started
+      smart-credit:
+        condition: service_started
+      smart-payments:
+        condition: service_started
+    ports:
+      - "${GATEWAY_PORT:-8080}:8080"
+    environment:
+      SPRING_CONFIG_ADDITIONAL_LOCATION: file:/app/config/smart-gateway.yml
+      EUREKA_URL: http://smart-discovery:8761/eureka/
+      JWT_SECRET: ${JWT_SECRET}
+
+volumes:
+  pgdata:

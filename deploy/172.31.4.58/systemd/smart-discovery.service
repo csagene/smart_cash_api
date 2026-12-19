@@ -1,0 +1,14 @@
+[Unit]
+Description=Banco Smart - Discovery Server (Eureka :8761)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/banco-smart
+EnvironmentFile=/opt/banco-smart/config/.env.172.31.4.58
+ExecStart=/opt/jdk/amazon-corretto-21.0.1.12.1-linux-x64/bin/java -Xms128m -Xmx512m -jar /opt/banco-smart/jars/smart-discovery.jar --spring.config.additional-location=file:/opt/banco-smart/config/smart-discovery.yml
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

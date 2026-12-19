@@ -1,0 +1,41 @@
+# Configuração Externa — smart-auth (Auth, Utilizadores Web, Agentes & SCVD/SCAD)
+server:
+  port: ${AUTH_PORT:8081}
+
+spring:
+  application:
+    name: smart-auth
+  datasource:
+    # Para PostgreSQL persistente, altere para: jdbc:postgresql://127.0.0.1:5432/auth_db
+    url: ${AUTH_DB_URL:jdbc:h2:mem:auth_db;MODE=PostgreSQL;DB_CLOSE_DELAY=-1}
+    username: ${AUTH_DB_USER:sa}
+    password: ${AUTH_DB_PASS:}
+
+bancosmart:
+  messaging:
+    rabbitmq-enabled: ${RABBITMQ_ENABLED:false}
+  security:
+    jwt-secret: ${JWT_SECRET:BancoSmart-Prod-172-31-4-58-SuperSecret-HMAC256-Key!!}
+    enforce-rbac: ${ENFORCE_RBAC:true}
+    internal-key: ${INTERNAL_SERVICE_KEY:BancoSmart-Internal-Service-Key-2026-Prod}
+  scvd:
+    mode: ${SCVD_MODE:real}
+    fixation-mode: ${SCVD_FIXATION_MODE:scad}
+    mrf-enabled: ${SCVD_MRF_ENABLED:false}
+    base-url: ${SCVD_BASE_URL:http://172.31.4.239:8085/scvd/services/api/v1.0}
+    connect-timeout-seconds: ${SCVD_CONNECT_TIMEOUT:10}
+    read-timeout-seconds: ${SCVD_READ_TIMEOUT:35}
+    basic-auth: ${SCVD_BASIC_AUTH:c2N2ZC1hcGk6c2N2ZGFwaQ==}
+    username: ${SCVD_USERNAME:000000000}
+    password: ${SCVD_PASSWORD:scvd2022}
+
+eureka:
+  client:
+    enabled: ${EUREKA_ENABLED:true}
+    register-with-eureka: ${EUREKA_ENABLED:true}
+    fetch-registry: ${EUREKA_ENABLED:true}
+    service-url:
+      defaultZone: ${EUREKA_URL:http://127.0.0.1:8761/eureka/}
+  instance:
+    ip-address: ${SERVER_HOST:172.31.4.58}
+    prefer-ip-address: true
