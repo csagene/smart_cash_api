@@ -5,6 +5,8 @@ import io.github.resilience4j.retry.annotation.Retry;
 import mz.co.bancosmart.common.dto.ApiResponse;
 import mz.co.bancosmart.common.dto.AuditEventDto;
 import mz.co.bancosmart.common.dto.CreateApprovalSessionRequest;
+import mz.co.bancosmart.common.dto.ScadTokenQueryResponse;
+import mz.co.bancosmart.common.dto.ScadTokenRequest;
 import mz.co.bancosmart.common.dto.ScvdFixationOrderDto;
 import mz.co.bancosmart.common.dto.ScvdFixationSubmitRequest;
 import mz.co.bancosmart.common.messaging.RabbitConstants;
@@ -52,6 +54,29 @@ public class CreditIntegrationClient {
         this.identityRestClient = builder.baseUrl(identityUrl).build();
         this.approvalRestClient = builder.baseUrl(approvalUrl).build();
         this.rabbitTemplate = rabbitTemplate;
+    }
+
+    /**
+     * Valida e consome o Código de Crédito (Token SCAD) ao encaminhar o pedido aprovado pelo Banco Smart.
+     */
+    @CircuitBreaker(name = "scvdService")
+    public ScadTokenQueryResponse validateAndConsumeCreditCode(String creditCode) {
+        if (!remoteCallsEnabled) {
+            return new ScadTokenQueryResponse(
+                    creditCode, true, null, null, "credito_funcionario", null,
+                    "banco-smart", "smart-cash-app", String.valueOf(Instant.now().toEpochMilli()),
+                    "Mock SCAD token validated and forwarded", null, null, null, null, null, null, null,
+                    "Activo", null, null, java.util.List.of(), null
+            );
+        }
+        ApiResponse<ScadTokenQueryResponse> res = identityRestClient.post()
+                .uri("/api/v1/identity/credit-codes/validate")
+                .header(RbacHelper.HEADER_INTERNAL_KEY, internalKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(new ScadTokenRequest(creditCode))
+                .retrieve()
+                .body(new ParameterizedTypeReference<>() {});
+        return res != null ? res.data() : null;
     }
 
     /**

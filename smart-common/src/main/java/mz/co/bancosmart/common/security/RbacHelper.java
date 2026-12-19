@@ -14,6 +14,8 @@ public final class RbacHelper {
     public static final String HEADER_INTERNAL_KEY = "X-Internal-Key";
 
     public static final String ROLE_ADMIN = "ROLE_ADMIN";
+    public static final String ROLE_BANK_OFFICER = "ROLE_BANK_OFFICER";
+    public static final String ROLE_AUDITOR = "ROLE_AUDITOR";
     public static final String ROLE_SUPPORT_AGENT = "ROLE_SUPPORT_AGENT";
     public static final String ROLE_FAE = "ROLE_FAE";
     public static final String ROLE_INTERNAL = "ROLE_INTERNAL";

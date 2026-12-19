@@ -22,7 +22,7 @@ spring:
         - id: smart-auth
           uri: ${AUTH_SERVICE_URL:lb://smart-auth}
           predicates:
-            - Path=/api/v1/identity/**,/api/v1/agents/**
+            - Path=/api/v1/identity/**,/api/v1/agents/**,/api/v1/users/**
         - id: smart-credit
           uri: ${CREDIT_SERVICE_URL:lb://smart-credit}
           predicates:

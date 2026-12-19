@@ -52,6 +52,24 @@ public class CreditApplicationEntity {
     @Column(name = "web_approval_token", length = 80)
     private String webApprovalToken;
 
+    @Column(name = "credit_code", length = 80)
+    private String creditCode;
+
+    @Column(name = "product_code", length = 50)
+    private String productCode;
+
+    @Column(name = "credit_code_validated", nullable = false)
+    private boolean creditCodeValidated;
+
+    @Column(name = "bank_approved_by", length = 60)
+    private String bankApprovedBy;
+
+    @Column(name = "bank_approved_at")
+    private Instant bankApprovedAt;
+
+    @Column(name = "bank_decision_notes", length = 500)
+    private String bankDecisionNotes;
+
     @Column(name = "requires_physical_guarantee", nullable = false)
     private boolean requiresPhysicalGuarantee;
 
@@ -92,6 +110,18 @@ public class CreditApplicationEntity {
     public void setMrfReference(String mrfReference) { this.mrfReference = mrfReference; }
     public String getWebApprovalToken() { return webApprovalToken; }
     public void setWebApprovalToken(String webApprovalToken) { this.webApprovalToken = webApprovalToken; }
+    public String getCreditCode() { return creditCode; }
+    public void setCreditCode(String creditCode) { this.creditCode = creditCode; }
+    public String getProductCode() { return productCode; }
+    public void setProductCode(String productCode) { this.productCode = productCode; }
+    public boolean isCreditCodeValidated() { return creditCodeValidated; }
+    public void setCreditCodeValidated(boolean creditCodeValidated) { this.creditCodeValidated = creditCodeValidated; }
+    public String getBankApprovedBy() { return bankApprovedBy; }
+    public void setBankApprovedBy(String bankApprovedBy) { this.bankApprovedBy = bankApprovedBy; }
+    public Instant getBankApprovedAt() { return bankApprovedAt; }
+    public void setBankApprovedAt(Instant bankApprovedAt) { this.bankApprovedAt = bankApprovedAt; }
+    public String getBankDecisionNotes() { return bankDecisionNotes; }
+    public void setBankDecisionNotes(String bankDecisionNotes) { this.bankDecisionNotes = bankDecisionNotes; }
     public boolean isRequiresPhysicalGuarantee() { return requiresPhysicalGuarantee; }
     public void setRequiresPhysicalGuarantee(boolean requiresPhysicalGuarantee) { this.requiresPhysicalGuarantee = requiresPhysicalGuarantee; }
     public boolean isPhysicalGuaranteeConfirmed() { return physicalGuaranteeConfirmed; }

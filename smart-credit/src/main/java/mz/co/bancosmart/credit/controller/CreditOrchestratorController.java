@@ -115,15 +115,22 @@ public class CreditOrchestratorController {
             @NotBlank String destinationAccountOrPhone,
             String operationType,
             String agentCode,
-            String productCode
+            String productCode,
+            String creditCode
     ) {
         public SubmitCreditRequest(String nuit, BigDecimal requestedAmountMzn, int termMonths,
                                    DisbursementChannel disbursementChannel, String destinationAccountOrPhone,
                                    String operationType, String agentCode) {
             this(nuit, requestedAmountMzn, termMonths, disbursementChannel, destinationAccountOrPhone,
-                    operationType, agentCode, null);
+                    operationType, agentCode, null, null);
         }
     }
+
+    public record BankDecisionRequest(
+            @NotBlank String decision,
+            String notes,
+            String creditCodeOverride
+    ) {}
 
     public record UpdateRateRequest(
             @NotNull BigDecimal annualRatePercent,
@@ -321,13 +328,34 @@ public class CreditOrchestratorController {
         return ResponseEntity.ok(ApiResponse.ok("Taxas e limites actualizados no Backoffice.", rateRepo.save(rates)));
     }
 
-    @Operation(summary = "Listar Histórico de Pedidos de Crédito", description = "Consulta o histórico local dos pedidos submetidos pelo Banco Smart.")
+    @Operation(summary = "Listar Histórico de Pedidos de Crédito", description = "Consulta pedidos de crédito do Banco Smart, com filtro opcional por estado (ex.: PENDING_BANK_APPROVAL).")
     @GetMapping("/credits")
-    public ResponseEntity<ApiResponse<List<CreditApplicationEntity>>> listCredits() {
-        return ResponseEntity.ok(ApiResponse.ok("Pedidos de crédito consignado FAE.", creditRepo.findAll()));
+    public ResponseEntity<ApiResponse<List<CreditApplicationEntity>>> listCredits(
+            @RequestParam(required = false) CreditApplicationStatus status) {
+        List<CreditApplicationEntity> list = status != null
+                ? creditRepo.findByStatusOrderByCreatedAtDesc(status)
+                : creditRepo.findAllByOrderByCreatedAtDesc();
+        return ResponseEntity.ok(ApiResponse.ok("Pedidos de crédito consignado FAE.", list));
     }
 
-    @Operation(summary = "Submeter Pedido de Fixação (AML/KYC + SCVD + Link Web)", description = "Executa triagem AML/KYC obrigatória, submete fixação no SCVD, regista histórico local e cria sessão de aprovação web para o FAE.")
+    @Operation(summary = "Listar Pedidos Pendentes de Aprovação do Banco (Backoffice Web)",
+            description = "Devolve a fila de pedidos submetidos pelos FAEs (com Código de Crédito) a aguardar aprovação do Banco Smart.")
+    @GetMapping("/credits/pending-bank-approval")
+    public ResponseEntity<ApiResponse<List<CreditApplicationEntity>>> listPendingBankApproval(
+            @RequestHeader(value = RbacHelper.HEADER_ACTOR_ROLE, required = false) String role,
+            @RequestHeader(value = RbacHelper.HEADER_INTERNAL_KEY, required = false) String reqInternalKey) {
+        if (!RbacHelper.isAuthorized(enforceRbac, role, reqInternalKey, internalKey,
+                RbacHelper.ROLE_ADMIN, RbacHelper.ROLE_BANK_OFFICER)) {
+            return ResponseEntity.status(403).body(ApiResponse.error("Acesso restrito ao Backoffice do Banco Smart."));
+        }
+        return ResponseEntity.ok(ApiResponse.ok(
+                "Pedidos pendentes de aprovação do Banco Smart.",
+                creditRepo.findByStatusOrderByCreatedAtDesc(CreditApplicationStatus.PENDING_BANK_APPROVAL)
+        ));
+    }
+
+    @Operation(summary = "Submeter Pedido de Crédito com Código de Crédito (Fica Pendente para o Banco)",
+            description = "Executa triagem AML/KYC obrigatória, associa o Código de Crédito (Token SCAD) enviado pelo FAE e grava o pedido no estado PENDING_BANK_APPROVAL para aprovação no Portal Web do Banco Smart.")
     @PostMapping("/credits")
     public ResponseEntity<ApiResponse<CreditApplicationEntity>> submitFixation(
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
@@ -393,6 +421,9 @@ public class CreditOrchestratorController {
         entity.setIdempotencyKey(idempotencyKey);
         entity.setNuit(req.nuit());
         entity.setOperationType(req.operationType() == null ? "NEW_LOAN" : req.operationType());
+        entity.setProductCode(product != null ? product.getCode() : req.productCode());
+        entity.setCreditCode(req.creditCode() != null ? req.creditCode().trim() : null);
+        entity.setCreditCodeValidated(false);
         entity.setRequestedAmountMzn(req.requestedAmountMzn());
         entity.setTermMonths(req.termMonths());
         entity.setMonthlyInstallmentMzn(installment);
@@ -402,7 +433,7 @@ public class CreditOrchestratorController {
         entity.setMrfReference(scvdOrderRef);
         entity.setWebApprovalToken(UUID.randomUUID().toString());
         entity.setRequiresPhysicalGuarantee(requiresGuarantee);
-        entity.setStatus(CreditApplicationStatus.AWAITING_FAE_WEB_APPROVAL);
+        entity.setStatus(CreditApplicationStatus.PENDING_BANK_APPROVAL);
 
         CreditApplicationEntity saved = creditRepo.save(entity);
 
@@ -418,16 +449,78 @@ public class CreditOrchestratorController {
         ));
 
         integrationClient.publishAudit(
-                "CREDIT_FIXATION_SUBMITTED",
+                "CREDIT_SUBMITTED_PENDING_BANK",
                 actorId != null ? actorId : (req.agentCode() != null ? req.agentCode() : req.nuit()),
                 role != null ? role : (req.agentCode() != null ? RbacHelper.ROLE_SUPPORT_AGENT : RbacHelper.ROLE_FAE),
                 saved.getNuit(),
                 saved.getApplicationId(),
-                "Fixação preventiva submetida: " + saved.getRequestedAmountMzn() + " MZN / " + saved.getTermMonths() + " meses"
+                "Pedido submetido com código de crédito (" + saved.getCreditCode() + ") e colocado em PENDING_BANK_APPROVAL."
         );
 
         return ResponseEntity.ok(ApiResponse.ok(
-                "Triagem AML/KYC aprovada, fixação preventiva registada e Link Web gerado para o FAE.", saved));
+                "Pedido submetido com sucesso e aguarda aprovação do Banco Smart no Portal Web.", saved));
+    }
+
+    @Operation(summary = "Aprovar ou Rejeitar Pedido no Portal Web do Banco Smart (Encaminha com Código de Crédito)",
+            description = "Ao aprovar, o Banco Smart valida e encaminha o pedido juntamente com o Código de Crédito (Token SCAD) e liberta o processo para desembolso (Requer ROLE_ADMIN ou ROLE_BANK_OFFICER).")
+    @PostMapping("/credits/{applicationId}/bank-decision")
+    public ResponseEntity<ApiResponse<CreditApplicationEntity>> applyBankDecision(
+            @PathVariable String applicationId,
+            @RequestHeader(value = RbacHelper.HEADER_ACTOR_ID, required = false) String actorId,
+            @RequestHeader(value = RbacHelper.HEADER_ACTOR_ROLE, required = false) String role,
+            @RequestHeader(value = RbacHelper.HEADER_INTERNAL_KEY, required = false) String reqInternalKey,
+            @Valid @RequestBody BankDecisionRequest req) {
+
+        if (!RbacHelper.isAuthorized(enforceRbac, role, reqInternalKey, internalKey,
+                RbacHelper.ROLE_ADMIN, RbacHelper.ROLE_BANK_OFFICER)) {
+            return ResponseEntity.status(403).body(ApiResponse.error("Apenas operadores do Banco Smart podem aprovar ou rejeitar pedidos."));
+        }
+
+        CreditApplicationEntity app = creditRepo.findByApplicationId(applicationId).orElse(null);
+        if (app == null) {
+            return ResponseEntity.notFound().build();
+        }
+
+        String approver = actorId != null ? actorId : "bank-officer";
+        app.setBankApprovedBy(approver);
+        app.setBankApprovedAt(Instant.now());
+        app.setBankDecisionNotes(req.notes());
+
+        if ("REJECT".equalsIgnoreCase(req.decision())) {
+            app.setStatus(CreditApplicationStatus.REJECTED_BY_BANK);
+            CreditApplicationEntity saved = creditRepo.save(app);
+            integrationClient.publishAudit("CREDIT_REJECTED_BY_BANK", approver,
+                    role != null ? role : RbacHelper.ROLE_BANK_OFFICER,
+                    saved.getNuit(), saved.getApplicationId(),
+                    "Pedido rejeitado pelo Banco Smart: " + (req.notes() != null ? req.notes() : "Sem observações"));
+            return ResponseEntity.ok(ApiResponse.ok("Pedido rejeitado pelo Banco Smart.", saved));
+        }
+
+        String codeToForward = (req.creditCodeOverride() != null && !req.creditCodeOverride().isBlank())
+                ? req.creditCodeOverride().trim()
+                : app.getCreditCode();
+
+        if (codeToForward != null && !codeToForward.isBlank()) {
+            var scadValidation = integrationClient.validateAndConsumeCreditCode(codeToForward);
+            if (scadValidation == null || !scadValidation.valid()) {
+                return ResponseEntity.status(400)
+                        .body(ApiResponse.error("Código de Crédito (Token) inválido, expirado ou já consumido."));
+            }
+            app.setCreditCode(codeToForward);
+            app.setCreditCodeValidated(true);
+            app.setStatus(CreditApplicationStatus.FORWARDED_WITH_CREDIT_CODE);
+        } else {
+            app.setStatus(CreditApplicationStatus.APPROVED_BY_BANK);
+        }
+
+        CreditApplicationEntity saved = creditRepo.save(app);
+        integrationClient.publishAudit("CREDIT_APPROVED_AND_FORWARDED_BY_BANK", approver,
+                role != null ? role : RbacHelper.ROLE_BANK_OFFICER,
+                saved.getNuit(), saved.getApplicationId(),
+                "Pedido aprovado pelo Banco Smart e encaminhado com Código de Crédito: " + saved.getCreditCode());
+
+        return ResponseEntity.ok(ApiResponse.ok(
+                "Pedido aprovado pelo Banco Smart e encaminhado com Código de Crédito (Token).", saved));
     }
 
     @Operation(summary = "Confirmar Garantia Física / Livrança", description = "Marca conferência documental no Backoffice para montantes acima do limiar configurado (Requer ROLE_ADMIN).")

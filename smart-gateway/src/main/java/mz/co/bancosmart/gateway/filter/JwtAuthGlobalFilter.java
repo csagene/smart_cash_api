@@ -27,6 +27,7 @@ public class JwtAuthGlobalFilter implements GlobalFilter, Ordered {
 
     private static final List<String> PUBLIC_PREFIXES = List.of(
             "/api/v1/agents/login",
+            "/api/v1/users/login",
             "/api/v1/identity/fae/",
             "/api/v1/identity/verify-biometrics",
             "/api/v1/simulations/parameters",

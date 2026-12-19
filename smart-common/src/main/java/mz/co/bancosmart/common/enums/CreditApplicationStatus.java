@@ -3,6 +3,10 @@ package mz.co.bancosmart.common.enums;
 public enum CreditApplicationStatus {
     SIMULATED,
     PENDING_AML_KYC,
+    PENDING_BANK_APPROVAL,
+    APPROVED_BY_BANK,
+    REJECTED_BY_BANK,
+    FORWARDED_WITH_CREDIT_CODE,
     MRF_PREVENTIVE_BLOCK,
     AWAITING_FAE_WEB_APPROVAL,
     AWAITING_PHYSICAL_GUARANTEE,
