@@ -88,6 +88,8 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY}
       SCVD_BASE_URL: ${SCVD_BASE_URL:-http://172.31.4.239:8085/scvd/services/api/v1.0}
+      SCVD_MRF_ENABLED: ${SCVD_MRF_ENABLED:-true}
+      SCVD_BANK_CODE: ${SCVD_BANK_CODE:-527}
 
   smart-credit:
     build:
