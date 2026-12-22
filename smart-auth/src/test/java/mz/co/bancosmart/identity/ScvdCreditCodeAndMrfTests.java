@@ -66,8 +66,8 @@ class ScvdCreditCodeAndMrfTests {
     }
 
     @Test
-    void shouldFetchMrfConformanceByNuitAndBankCodeAndApprove() {
-        var pendingRes = controller.fetchConformanceByNuitAndBank("100379120", "527", true);
+    void shouldFetchMrfConformanceByNuitWithConfiguredBankCodeAndApprove() {
+        var pendingRes = controller.fetchPendingConformance("100379120", true);
         assertEquals(HttpStatus.OK, pendingRes.getStatusCode());
         List<MrfFixationFileDetailDto> pending = pendingRes.getBody().data();
         assertFalse(pending.isEmpty());
@@ -85,7 +85,7 @@ class ScvdCreditCodeAndMrfTests {
         var updateRes = controller.updateConformance(new MrfConformanceUpdateRequest(List.of(approved)));
         assertEquals(HttpStatus.OK, updateRes.getStatusCode());
 
-        var remaining = controller.fetchConformanceByNuitAndBank("100379120", "527", true).getBody().data();
+        var remaining = controller.fetchPendingConformance("100379120", true).getBody().data();
         assertTrue(remaining.isEmpty());
     }
 }

@@ -75,44 +75,23 @@ public class ScvdCreditCodeAndMrfController {
         return ResponseEntity.ok(ApiResponse.ok("Código de crédito validado e consumido com sucesso.", res));
     }
 
-    @Operation(summary = "Consultar Pedidos de Fixação por NUIT (usando bankCode configurado, ex.: 527)",
-            description = "Chama GET /pews/mrfpublicemployee/fetchFixationFileDetailConformanceByNuitAndBankCode/{nuit}/{bankCode} no SCVD. Use ?onlyPending=true para filtrar apenas PENDING_CONFORMANCE.")
+    @Operation(summary = "Consultar Pedidos de Fixação por NUIT (Código do Banco injectado internamente)",
+            description = "Recebe apenas o NUIT do FAE. A API injecta automaticamente o bankCode configurado (ex.: 527) ao chamar /pews/mrfpublicemployee/fetchFixationFileDetailConformanceByNuitAndBankCode/{nuit}/{bankCode} no SCVD.")
     @GetMapping("/mrf/pending-conformance/{nuit}")
     public ResponseEntity<ApiResponse<List<MrfFixationFileDetailDto>>> fetchPendingConformance(
             @PathVariable String nuit,
-            @RequestParam(required = false) String bankCode,
             @RequestParam(defaultValue = "false") boolean onlyPending) {
         if (!scvdProperties.isMrfEnabled()) {
             return ResponseEntity.ok(ApiResponse.ok(
                     "Consulta MRF desactivada (SCVD_MRF_ENABLED=false).", List.of()));
         }
-        List<MrfFixationFileDetailDto> list = cedsifAdapter.fetchConformanceByNuitAndBankCode(nuit, bankCode);
+        List<MrfFixationFileDetailDto> list = cedsifAdapter.fetchPendingConformanceByNuit(nuit);
         if (onlyPending) {
             list = list.stream()
                     .filter(d -> "PENDING_CONFORMANCE".equalsIgnoreCase(d.conformanceStatusSCVD()))
                     .toList();
         }
         return ResponseEntity.ok(ApiResponse.ok("Pedidos de fixação obtidos do MRF/SCVD.", list));
-    }
-
-    @Operation(summary = "Consultar Pedidos de Fixação por NUIT e Código do Banco (MRF/SCVD)",
-            description = "Chama directamente GET /pews/mrfpublicemployee/fetchFixationFileDetailConformanceByNuitAndBankCode/{nuit}/{bankCode} no SCVD.")
-    @GetMapping("/mrf/conformance/{nuit}/{bankCode}")
-    public ResponseEntity<ApiResponse<List<MrfFixationFileDetailDto>>> fetchConformanceByNuitAndBank(
-            @PathVariable String nuit,
-            @PathVariable String bankCode,
-            @RequestParam(defaultValue = "false") boolean onlyPending) {
-        if (!scvdProperties.isMrfEnabled()) {
-            return ResponseEntity.ok(ApiResponse.ok(
-                    "Consulta MRF desactivada (SCVD_MRF_ENABLED=false).", List.of()));
-        }
-        List<MrfFixationFileDetailDto> list = cedsifAdapter.fetchConformanceByNuitAndBankCode(nuit, bankCode);
-        if (onlyPending) {
-            list = list.stream()
-                    .filter(d -> "PENDING_CONFORMANCE".equalsIgnoreCase(d.conformanceStatusSCVD()))
-                    .toList();
-        }
-        return ResponseEntity.ok(ApiResponse.ok("Pedidos de fixação obtidos do MRF/SCVD (banco " + bankCode + ").", list));
     }
 
     @Operation(summary = "Aprovar/Rejeitar Conformidade de Pedidos de Fixação (MRF)",
