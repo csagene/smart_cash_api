@@ -75,20 +75,20 @@ public class ScvdCreditCodeAndMrfController {
         return ResponseEntity.ok(ApiResponse.ok("Código de crédito validado e consumido com sucesso.", res));
     }
 
-    @Operation(summary = "Consultar Pedidos de Fixação por NUIT (Código do Banco injectado internamente)",
-            description = "Recebe apenas o NUIT do FAE. A API injecta automaticamente o bankCode configurado (ex.: 527) ao chamar /pews/mrfpublicemployee/fetchFixationFileDetailConformanceByNuitAndBankCode/{nuit}/{bankCode} no SCVD.")
-    @GetMapping("/mrf/pending-conformance/{nuit}")
-    public ResponseEntity<ApiResponse<List<MrfFixationFileDetailDto>>> fetchPendingConformance(
+    @Operation(summary = "Consultar Todos os Pedidos de Fixação por NUIT (Banco configurado internamente)",
+            description = "Devolve todos os pedidos de fixação do FAE (PENDING_CONFORMANCE, APPROVED_CONFORMANCE, REJECTED_CONFORMANCE). O bankCode (ex.: 527) é injectado internamente via configuração. Use ?status=PENDING_CONFORMANCE apenas se desejar filtrar.")
+    @GetMapping("/mrf/fixations/{nuit}")
+    public ResponseEntity<ApiResponse<List<MrfFixationFileDetailDto>>> fetchFixationsByNuit(
             @PathVariable String nuit,
-            @RequestParam(defaultValue = "false") boolean onlyPending) {
+            @RequestParam(required = false) String status) {
         if (!scvdProperties.isMrfEnabled()) {
             return ResponseEntity.ok(ApiResponse.ok(
                     "Consulta MRF desactivada (SCVD_MRF_ENABLED=false).", List.of()));
         }
         List<MrfFixationFileDetailDto> list = cedsifAdapter.fetchPendingConformanceByNuit(nuit);
-        if (onlyPending) {
+        if (status != null && !status.isBlank()) {
             list = list.stream()
-                    .filter(d -> "PENDING_CONFORMANCE".equalsIgnoreCase(d.conformanceStatusSCVD()))
+                    .filter(d -> status.trim().equalsIgnoreCase(d.conformanceStatusSCVD()))
                     .toList();
         }
         return ResponseEntity.ok(ApiResponse.ok("Pedidos de fixação obtidos do MRF/SCVD.", list));
