@@ -244,8 +244,16 @@ public class RealScvdGatewayAdapter implements CedsifGatewayAdapter {
     @CircuitBreaker(name = "scvd")
     @Retry(name = "scvd")
     public List<MrfFixationFileDetailDto> fetchPendingConformanceByNuit(String nuit) {
+        return fetchConformanceByNuitAndBankCode(nuit, props.getBankCode());
+    }
+
+    @Override
+    @CircuitBreaker(name = "scvd")
+    @Retry(name = "scvd")
+    public List<MrfFixationFileDetailDto> fetchConformanceByNuitAndBankCode(String nuit, String bankCode) {
+        String resolvedBankCode = (bankCode == null || bankCode.isBlank()) ? props.getBankCode() : bankCode.trim();
         JsonNode response = executeWithAutoRefresh(bearer -> restClient.get()
-                .uri(props.getMrfPendingConformancePath(), nuit)
+                .uri(props.getMrfPendingConformancePath(), nuit, resolvedBankCode)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearer)
                 .accept(MediaType.APPLICATION_JSON)
                 .retrieve()
@@ -392,15 +400,15 @@ public class RealScvdGatewayAdapter implements CedsifGatewayAdapter {
 
         MrfFixationFileDetailDto updatedDetail = target != null
                 ? new MrfFixationFileDetailDto(
-                        target.employeeNuit(), target.organicCode(), target.bankReference(),
+                        target.id(), target.employeeNuit(), target.organicCode(), target.bankReference(),
                         target.bankDescripion(), target.value(), target.startDate(), target.endDate(),
                         target.operation(), conformanceStatus, target.creationDate(),
                         target.deductionTypeCode(), target.state(), target.active(),
                         target.createdBy(), target.fixationDurationInMonths())
                 : new MrfFixationFileDetailDto(
-                        request.nuit(), null, scvdOrderId, "Banco Smart",
-                        BigDecimal.ZERO, null, null, "FIXACAO", conformanceStatus,
-                        Instant.now().toString(), "455", "ACTIVO", true, 1L, 12);
+                        null, request.nuit(), null, scvdOrderId, "Banco Smart",
+                        BigDecimal.ZERO, null, null, "C", conformanceStatus,
+                        Instant.now().toString(), props.getBankCode(), "ACTIVO", true, 1L, 12);
 
         Map<String, Object> mrfRes = updateFixationConformance(
                 new MrfConformanceUpdateRequest(List.of(updatedDetail)));

@@ -66,9 +66,26 @@ class ScvdCreditCodeAndMrfTests {
     }
 
     @Test
-    void shouldReturnEmptySafelyWhenMrfEndpointIsDisabledByDefault() {
-        var pendingRes = controller.fetchPendingConformance("100379120");
+    void shouldFetchMrfConformanceByNuitAndBankCodeAndApprove() {
+        var pendingRes = controller.fetchConformanceByNuitAndBank("100379120", "527", true);
         assertEquals(HttpStatus.OK, pendingRes.getStatusCode());
-        assertTrue(pendingRes.getBody().data().isEmpty());
+        List<MrfFixationFileDetailDto> pending = pendingRes.getBody().data();
+        assertFalse(pending.isEmpty());
+        MrfFixationFileDetailDto first = pending.get(0);
+        assertEquals("527", first.deductionTypeCode());
+        assertEquals("PENDING_CONFORMANCE", first.conformanceStatusSCVD());
+
+        MrfFixationFileDetailDto approved = new MrfFixationFileDetailDto(
+                first.id(), first.employeeNuit(), first.organicCode(), first.bankReference(),
+                first.bankDescripion(), first.value(), first.startDate(), first.endDate(),
+                first.operation(), "APPROVED_CONFORMANCE", first.creationDate(),
+                first.deductionTypeCode(), first.state(), first.active(),
+                first.createdBy(), first.fixationDurationInMonths()
+        );
+        var updateRes = controller.updateConformance(new MrfConformanceUpdateRequest(List.of(approved)));
+        assertEquals(HttpStatus.OK, updateRes.getStatusCode());
+
+        var remaining = controller.fetchConformanceByNuitAndBank("100379120", "527", true).getBody().data();
+        assertTrue(remaining.isEmpty());
     }
 }

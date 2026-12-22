@@ -19,9 +19,14 @@ public class ScvdProperties {
     private String fixationMode = "scad";
 
     /**
-     * Desactiva chamadas ao endpoint MRF #6 (fetchFixationFileDetailPendingConformanceByNuit) por defeito.
+     * Activa chamadas ao endpoint MRF oficial por NUIT e código do banco (bankCode).
      */
-    private boolean mrfEnabled = false;
+    private boolean mrfEnabled = true;
+
+    /**
+     * Código do banco no MRF/e-SISTAFE (ex.: 527).
+     */
+    private String bankCode = "527";
 
     /**
      * Base URL do SCVD Gateway (ex.: http://172.31.4.239:8085/scvd/services/api/v1.0 ou https://scvd-mobile-api.rsig.gov.mz/scvd/services/api/v1.0).
@@ -43,8 +48,8 @@ public class ScvdProperties {
     // 5. Dados do FAE + Rendimento Mensal (SNGRH + MEX)
     private String publicEmployeePath = "/pews/sngrhpublicemployee/findPublicEmployeeDetailsAssignmentWithEarningsByNuit/{nuit}";
 
-    // 6 & 7. Pedidos de Fixação Pendentes & Aprovação de Conformidade (MRF)
-    private String mrfPendingConformancePath = "/pews/mrfpublicemployee/fetchFixationFileDetailPendingConformanceByNuit/{nuit}";
+    // 6 & 7. Pedidos de Fixação & Aprovação de Conformidade (MRF por NUIT e Código do Banco)
+    private String mrfPendingConformancePath = "/pews/mrfpublicemployee/fetchFixationFileDetailConformanceByNuitAndBankCode/{nuit}/{bankCode}";
     private String mrfApproveConformancePath = "/pews/mrfpublicemployee/updateFixationFileDetailWithApprovedConformance";
 
     // Submissão de fixação (configurável quando disponibilizado)
@@ -62,6 +67,9 @@ public class ScvdProperties {
 
     public boolean isMrfEnabled() { return mrfEnabled; }
     public void setMrfEnabled(boolean mrfEnabled) { this.mrfEnabled = mrfEnabled; }
+
+    public String getBankCode() { return bankCode; }
+    public void setBankCode(String bankCode) { this.bankCode = bankCode; }
 
     public String getBaseUrl() { return baseUrl; }
     public void setBaseUrl(String baseUrl) { this.baseUrl = baseUrl; }

@@ -33,8 +33,10 @@ public interface CedsifGatewayAdapter {
 
     ScadTokenQueryResponse validateCreditCode(String token);
 
-    // MRF Fixação Pendente e Conformidade (Guia SCVD secções 4.6 e 4.7)
+    // MRF Fixação Pendente e Conformidade (por NUIT e Código do Banco)
     List<MrfFixationFileDetailDto> fetchPendingConformanceByNuit(String nuit);
+
+    List<MrfFixationFileDetailDto> fetchConformanceByNuitAndBankCode(String nuit, String bankCode);
 
     Map<String, Object> updateFixationConformance(MrfConformanceUpdateRequest request);
 

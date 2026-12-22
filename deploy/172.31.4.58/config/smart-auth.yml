@@ -21,7 +21,8 @@ bancosmart:
   scvd:
     mode: ${SCVD_MODE:real}
     fixation-mode: ${SCVD_FIXATION_MODE:scad}
-    mrf-enabled: ${SCVD_MRF_ENABLED:false}
+    mrf-enabled: ${SCVD_MRF_ENABLED:true}
+    bank-code: ${SCVD_BANK_CODE:527}
     base-url: ${SCVD_BASE_URL:http://172.31.4.239:8085/scvd/services/api/v1.0}
     connect-timeout-seconds: ${SCVD_CONNECT_TIMEOUT:10}
     read-timeout-seconds: ${SCVD_READ_TIMEOUT:35}

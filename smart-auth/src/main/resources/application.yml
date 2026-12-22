@@ -38,9 +38,10 @@ bancosmart:
     internal-key: ${INTERNAL_SERVICE_KEY:BancoSmart-Internal-Service-Key-2026}
   scvd:
     mode: ${SCVD_MODE:real}
-    # Fluxo activo: "scad" (Código de Crédito SCAD + SNGRH/MEX #2 na autenticação; MRF #6 desactivado)
+    # Fluxo activo: "scad" + MRF por NUIT e Código do Banco (527)
     fixation-mode: ${SCVD_FIXATION_MODE:scad}
-    mrf-enabled: ${SCVD_MRF_ENABLED:false}
+    mrf-enabled: ${SCVD_MRF_ENABLED:true}
+    bank-code: ${SCVD_BANK_CODE:527}
     # Guia oficial SCVD: http://172.31.4.239:8085/scvd/services/api/v1.0 (override via SCVD_BASE_URL)
     base-url: ${SCVD_BASE_URL:http://172.31.4.239:8085/scvd/services/api/v1.0}
     connect-timeout-seconds: ${SCVD_CONNECT_TIMEOUT:10}
@@ -51,7 +52,7 @@ bancosmart:
     scad-query-path: /pews/scad/tokens/query
     scad-validate-path: /pews/scad/tokens/validate
     public-employee-path: /pews/sngrhpublicemployee/findPublicEmployeeDetailsAssignmentWithEarningsByNuit/{nuit}
-    mrf-pending-conformance-path: /pews/mrfpublicemployee/fetchFixationFileDetailPendingConformanceByNuit/{nuit}
+    mrf-pending-conformance-path: /pews/mrfpublicemployee/fetchFixationFileDetailConformanceByNuitAndBankCode/{nuit}/{bankCode}
     mrf-approve-conformance-path: /pews/mrfpublicemployee/updateFixationFileDetailWithApprovedConformance
     fixation-submit-path: ${SCVD_FIXATION_SUBMIT_PATH:/fixationws/fixation/submit}
     basic-auth: ${SCVD_BASIC_AUTH:c2N2ZC1hcGk6c2N2ZGFwaQ==}

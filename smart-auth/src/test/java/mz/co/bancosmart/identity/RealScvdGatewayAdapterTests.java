@@ -121,21 +121,23 @@ class RealScvdGatewayAdapterTests {
                 .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer scvd-real-token"))
                 .andRespond(withSuccess("{\"token\":\"credsncb-EFL22V\",\"valid\":true,\"nuit\":\"100379120\",\"rendimentoMensal\":52642.79}", MediaType.APPLICATION_JSON));
 
-        // 5. MRF Pending Conformance
-        server.expect(requestTo(BASE + "/pews/mrfpublicemployee/fetchFixationFileDetailPendingConformanceByNuit/100379120"))
+        // 5. MRF Conformance by NUIT + BankCode (527)
+        server.expect(requestTo(BASE + "/pews/mrfpublicemployee/fetchFixationFileDetailConformanceByNuitAndBankCode/100379120/527"))
                 .andExpect(method(HttpMethod.GET))
                 .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer scvd-real-token"))
                 .andRespond(withSuccess("""
                         [
                           {
+                            "id": 37142469,
                             "employeeNuit": "100379120",
                             "organicCode": "27A001141",
-                            "bankReference": "REF-2026-0001",
-                            "bankDescripion": "Banco Smart",
-                            "value": 5000.00,
-                            "operation": "FIXACAO",
+                            "bankReference": "MCR100379120CR181226001",
+                            "bankDescripion": "Kuyakana",
+                            "value": 771.00,
+                            "operation": "C",
                             "conformanceStatusSCVD": "PENDING_CONFORMANCE",
-                            "fixationDurationInMonths": 12
+                            "deductionTypeCode": "527",
+                            "fixationDurationInMonths": 11
                           }
                         ]
                         """, MediaType.APPLICATION_JSON));
@@ -158,9 +160,10 @@ class RealScvdGatewayAdapterTests {
         ScadTokenQueryResponse validated = adapter.validateCreditCode("credsncb-EFL22V");
         assertThat(validated.valid()).isTrue();
 
-        List<MrfFixationFileDetailDto> pending = adapter.fetchPendingConformanceByNuit("100379120");
+        List<MrfFixationFileDetailDto> pending = adapter.fetchConformanceByNuitAndBankCode("100379120", "527");
         assertThat(pending).hasSize(1);
-        assertThat(pending.get(0).bankReference()).isEqualTo("REF-2026-0001");
+        assertThat(pending.get(0).id()).isEqualTo(37142469L);
+        assertThat(pending.get(0).bankReference()).isEqualTo("MCR100379120CR181226001");
 
         Map<String, Object> mrfRes = adapter.updateFixationConformance(new MrfConformanceUpdateRequest(pending));
         assertThat(mrfRes).containsEntry("status", "OK");

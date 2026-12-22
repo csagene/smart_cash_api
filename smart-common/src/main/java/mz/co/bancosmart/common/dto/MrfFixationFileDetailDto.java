@@ -10,6 +10,7 @@ import java.math.BigDecimal;
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record MrfFixationFileDetailDto(
+        Long id,
         String employeeNuit,
         String organicCode,
         String bankReference,

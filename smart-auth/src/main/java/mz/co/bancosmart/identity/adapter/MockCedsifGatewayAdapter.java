@@ -138,33 +138,41 @@ public class MockCedsifGatewayAdapter implements CedsifGatewayAdapter {
 
     @Override
     public List<MrfFixationFileDetailDto> fetchPendingConformanceByNuit(String nuit) {
-        return mrfPendingByNuit.computeIfAbsent(nuit, key -> {
+        return fetchConformanceByNuitAndBankCode(nuit, "527");
+    }
+
+    @Override
+    public List<MrfFixationFileDetailDto> fetchConformanceByNuitAndBankCode(String nuit, String bankCode) {
+        String code = (bankCode == null || bankCode.isBlank()) ? "527" : bankCode.trim();
+        return mrfPendingByNuit.computeIfAbsent(nuit + ":" + code, key -> {
             List<MrfFixationFileDetailDto> defaults = new ArrayList<>();
             defaults.add(new MrfFixationFileDetailDto(
-                    key,
+                    37142469L,
+                    nuit,
                     "27A001141",
                     "REF-SMART-2026-0001",
                     "Banco Smart",
                     new BigDecimal("5000.00"),
-                    "2026-06-01",
-                    "2027-06-01",
-                    "FIXACAO",
+                    "012027",
+                    "122027",
+                    "C",
                     "PENDING_CONFORMANCE",
                     Instant.now().toString(),
-                    "455",
-                    "ACTIVO",
+                    code,
+                    null,
                     true,
                     1L,
                     12
             ));
             return defaults;
-        }).stream().filter(d -> "PENDING_CONFORMANCE".equalsIgnoreCase(d.conformanceStatusSCVD())).toList();
+        });
     }
 
     @Override
     public Map<String, Object> updateFixationConformance(MrfConformanceUpdateRequest request) {
         for (MrfFixationFileDetailDto dto : request.scvdFixationFileDetailDTOs()) {
-            List<MrfFixationFileDetailDto> list = mrfPendingByNuit.computeIfAbsent(dto.employeeNuit(), k -> new ArrayList<>());
+            String code = (dto.deductionTypeCode() == null || dto.deductionTypeCode().isBlank()) ? "527" : dto.deductionTypeCode();
+            List<MrfFixationFileDetailDto> list = mrfPendingByNuit.computeIfAbsent(dto.employeeNuit() + ":" + code, k -> new ArrayList<>());
             list.removeIf(item -> dto.bankReference() != null && dto.bankReference().equalsIgnoreCase(item.bankReference()));
             list.add(dto);
         }
