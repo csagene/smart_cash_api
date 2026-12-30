@@ -1,5 +1,6 @@
 package mz.co.bancosmart.credit.domain;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import mz.co.bancosmart.common.enums.DocumentType;
 
@@ -52,6 +53,10 @@ public class DocumentSubmissionEntity {
     @Column(name = "uploaded_at", nullable = false)
     private Instant uploadedAt = Instant.now();
 
+    @JsonIgnore
+    @Column(name = "file_content", columnDefinition = "BYTEA")
+    private byte[] fileContent;
+
     public Long getId() { return id; }
     public String getApplicationId() { return applicationId; }
     public void setApplicationId(String applicationId) { this.applicationId = applicationId; }
@@ -75,4 +80,6 @@ public class DocumentSubmissionEntity {
     public void setUploadedBy(String uploadedBy) { this.uploadedBy = uploadedBy; }
     public Instant getUploadedAt() { return uploadedAt; }
     public void setUploadedAt(Instant uploadedAt) { this.uploadedAt = uploadedAt; }
+    public byte[] getFileContent() { return fileContent; }
+    public void setFileContent(byte[] fileContent) { this.fileContent = fileContent; }
 }

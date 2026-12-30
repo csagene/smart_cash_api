@@ -18,10 +18,21 @@ bancosmart:
     remote-calls-enabled: ${REMOTE_CALLS_ENABLED:true}
   bank:
     mode: ${BANK_INTEGRATION_MODE:mock}
+  fixation-gateway:
+    enabled: ${FIXATION_GATEWAY_ENABLED:true}
+    base-url: ${FIXATION_GATEWAY_URL:http://172.31.4.151:8081/gatewayapi/services/api/v1.0}
+    basic-auth: ${FIXATION_GATEWAY_BASIC_AUTH:MzExMDUyZjgtMjVhYy00NmRhLWIxOGUtNjEyMjA4ZWI5Mjc5OjAwNGE3NzRlLWFhZTgtNDgyMi1iYzY4LTk1NjcwZjg3ODc2Zg==}
+    transaction-code: ${FIXATION_GATEWAY_TX_CODE:001}
+    deduction-code: ${FIXATION_GATEWAY_DEDUCTION_CODE:527}
+    operating-type: ${FIXATION_GATEWAY_OPERATING_TYPE:C}
+    bank-prefix: ${FIXATION_GATEWAY_BANK_PREFIX:BSM}
+    poll-fixed-delay-ms: ${FIXATION_GATEWAY_POLL_MS:120000}
+    auto-disburse-on-fixed: ${FIXATION_AUTO_DISBURSE:false}
   services:
     identity-url: ${IDENTITY_SERVICE_URL:http://127.0.0.1:8081}
     credit-url: ${CREDIT_SERVICE_URL:http://127.0.0.1:8082}
     approval-url: ${CREDIT_SERVICE_URL:http://127.0.0.1:8082}
+    payments-url: ${PAYMENTS_SERVICE_URL:http://127.0.0.1:8083}
   security:
     jwt-secret: ${JWT_SECRET:BancoSmart-Prod-172-31-4-58-SuperSecret-HMAC256-Key!!}
     enforce-rbac: ${ENFORCE_RBAC:true}

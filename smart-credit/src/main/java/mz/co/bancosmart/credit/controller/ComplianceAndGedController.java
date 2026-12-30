@@ -15,15 +15,19 @@ import mz.co.bancosmart.credit.integration.CreditIntegrationClient;
 import mz.co.bancosmart.credit.repository.AmlKycScreeningRepository;
 import mz.co.bancosmart.credit.repository.DocumentSubmissionRepository;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Controlador de Conformidade (AML/KYC) e Gestão Electrónica de Documentos (GED) do Banco Smart.
@@ -128,8 +132,8 @@ public class ComplianceAndGedController {
             @RequestHeader(value = RbacHelper.HEADER_INTERNAL_KEY, required = false) String reqInternalKey) throws IOException {
 
         if (!RbacHelper.isAuthorized(enforceRbac, role, reqInternalKey, internalKey,
-                RbacHelper.ROLE_FAE, RbacHelper.ROLE_SUPPORT_AGENT, RbacHelper.ROLE_ADMIN)) {
-            return ResponseEntity.status(403).body(ApiResponse.error("Perfil sem permissão para envio documental ao GED."));
+                RbacHelper.ROLE_FAE, RbacHelper.ROLE_SUPPORT_AGENT, RbacHelper.ROLE_ADMIN, RbacHelper.ROLE_BANK_OFFICER)) {
+            return ResponseEntity.status(403).body(ApiResponse.error("Perfil sem permissão para envio documental."));
         }
         if (file == null || file.isEmpty()) {
             return ResponseEntity.badRequest().body(ApiResponse.error("Ficheiro documental obrigatório."));
@@ -138,22 +142,23 @@ public class ComplianceAndGedController {
         byte[] bytes = file.getBytes();
         String sha256 = sha256Hex(bytes);
         String filename = file.getOriginalFilename() != null ? file.getOriginalFilename() : documentType.name() + ".pdf";
+        String resolvedContentType = resolveContentType(file.getContentType(), filename);
 
         BankEcosystemAdapter.GedUploadResult gedResult = bankAdapter.uploadToGed(
-                applicationId, nuit, documentType, filename, file.getContentType(), bytes, sha256);
+                applicationId, nuit, documentType, filename, resolvedContentType, bytes, sha256);
 
-        // Guarda APENAS metadados e comprovativo do GED (o binário não é persistido na plataforma)
         DocumentSubmissionEntity entity = new DocumentSubmissionEntity();
         entity.setApplicationId(applicationId);
         entity.setNuit(nuit);
         entity.setDocumentType(documentType);
         entity.setOriginalFilename(filename);
-        entity.setContentType(file.getContentType());
+        entity.setContentType(resolvedContentType);
         entity.setFileSizeBytes(bytes.length);
         entity.setSha256Checksum(sha256);
         entity.setGedDocumentId(gedResult.gedDocumentId());
         entity.setGedStatus(gedResult.status());
         entity.setUploadedBy(actorId != null ? actorId : nuit);
+        entity.setFileContent(bytes);
 
         DocumentSubmissionEntity saved = docRepo.save(entity);
 
@@ -163,14 +168,14 @@ public class ComplianceAndGedController {
                 role != null ? role : RbacHelper.ROLE_FAE,
                 nuit,
                 gedResult.gedDocumentId(),
-                "Documento " + documentType + " encaminhado ao GED do Banco Smart (SHA-256: " + sha256.substring(0, 12) + "...)"
+                "Documento " + documentType + " arquivado (" + filename + ", SHA-256: " + sha256.substring(0, 12) + "...)"
         );
 
         return ResponseEntity.ok(ApiResponse.ok(
-                "Documento encaminhado com sucesso para o GED do Banco Smart (não retido localmente).", saved));
+                "Documento anexado e arquivado com sucesso.", saved));
     }
 
-    @Operation(summary = "Listar Documentos Arquivados no GED por Pedido", description = "Retorna os metadados, checksums SHA-256 e IDs do GED para um pedido de crédito.")
+    @Operation(summary = "Listar Documentos por Pedido", description = "Retorna os metadados de todos os documentos anexados a um pedido de crédito.")
     @GetMapping("/documents/{applicationId}")
     public ResponseEntity<ApiResponse<List<DocumentSubmissionEntity>>> listDocumentsForApplication(
             @PathVariable String applicationId,
@@ -178,11 +183,64 @@ public class ComplianceAndGedController {
             @RequestHeader(value = RbacHelper.HEADER_INTERNAL_KEY, required = false) String reqInternalKey) {
 
         if (!RbacHelper.isAuthorized(enforceRbac, role, reqInternalKey, internalKey,
-                RbacHelper.ROLE_FAE, RbacHelper.ROLE_SUPPORT_AGENT, RbacHelper.ROLE_ADMIN)) {
+                RbacHelper.ROLE_FAE, RbacHelper.ROLE_SUPPORT_AGENT, RbacHelper.ROLE_ADMIN, RbacHelper.ROLE_BANK_OFFICER)) {
             return ResponseEntity.status(403).body(ApiResponse.error("Perfil sem permissão para consultar documentos."));
         }
-        return ResponseEntity.ok(ApiResponse.ok("Metadados de documentos arquivados no GED.",
+        return ResponseEntity.ok(ApiResponse.ok("Documentos anexados ao pedido.",
                 docRepo.findByApplicationIdOrderByUploadedAtAsc(applicationId)));
+    }
+
+    @Operation(summary = "Visualizar ou Baixar Documento Anexado", description = "Devolve o conteúdo binário de um documento anexado (foto, PDF ou DOCX) para visualização inline ou transferência.")
+    @GetMapping("/documents/file/{documentId}")
+    public ResponseEntity<byte[]> getDocumentFile(
+            @PathVariable Long documentId,
+            @RequestParam(name = "download", defaultValue = "false") boolean download,
+            @RequestHeader(value = RbacHelper.HEADER_ACTOR_ROLE, required = false) String role,
+            @RequestHeader(value = RbacHelper.HEADER_INTERNAL_KEY, required = false) String reqInternalKey) {
+
+        if (!RbacHelper.isAuthorized(enforceRbac, role, reqInternalKey, internalKey,
+                RbacHelper.ROLE_FAE, RbacHelper.ROLE_SUPPORT_AGENT, RbacHelper.ROLE_ADMIN, RbacHelper.ROLE_BANK_OFFICER)) {
+            return ResponseEntity.status(403).build();
+        }
+
+        return docRepo.findById(documentId)
+                .filter(doc -> doc.getFileContent() != null && doc.getFileContent().length > 0)
+                .map(doc -> {
+                    String ct = resolveContentType(doc.getContentType(), doc.getOriginalFilename());
+                    MediaType mediaType;
+                    try {
+                        mediaType = MediaType.parseMediaType(ct);
+                    } catch (Exception ex) {
+                        mediaType = MediaType.APPLICATION_OCTET_STREAM;
+                    }
+                    ContentDisposition disposition = (download
+                            ? ContentDisposition.attachment()
+                            : ContentDisposition.inline())
+                            .filename(doc.getOriginalFilename(), StandardCharsets.UTF_8)
+                            .build();
+                    return ResponseEntity.ok()
+                            .contentType(mediaType)
+                            .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+                            .header(HttpHeaders.CACHE_CONTROL, "private, max-age=300")
+                            .body(doc.getFileContent());
+                })
+                .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    private String resolveContentType(String rawContentType, String filename) {
+        if (rawContentType != null && !rawContentType.isBlank()
+                && !MediaType.APPLICATION_OCTET_STREAM_VALUE.equalsIgnoreCase(rawContentType)) {
+            return rawContentType;
+        }
+        String lower = filename != null ? filename.toLowerCase(Locale.ROOT) : "";
+        if (lower.endsWith(".pdf")) return MediaType.APPLICATION_PDF_VALUE;
+        if (lower.endsWith(".png")) return MediaType.IMAGE_PNG_VALUE;
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return MediaType.IMAGE_JPEG_VALUE;
+        if (lower.endsWith(".webp")) return "image/webp";
+        if (lower.endsWith(".gif")) return MediaType.IMAGE_GIF_VALUE;
+        if (lower.endsWith(".docx")) return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        if (lower.endsWith(".doc")) return "application/msword";
+        return MediaType.APPLICATION_OCTET_STREAM_VALUE;
     }
 
     private String sha256Hex(byte[] data) {

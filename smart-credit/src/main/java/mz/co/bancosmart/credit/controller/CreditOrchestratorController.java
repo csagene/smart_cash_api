@@ -19,12 +19,17 @@ import mz.co.bancosmart.common.security.RbacHelper;
 import mz.co.bancosmart.credit.domain.AmlKycScreeningEntity;
 import mz.co.bancosmart.credit.domain.CreditApplicationEntity;
 import mz.co.bancosmart.credit.domain.CreditProductEntity;
+import mz.co.bancosmart.credit.domain.FixationPollHistoryEntity;
 import mz.co.bancosmart.credit.domain.RateParameterEntity;
 import mz.co.bancosmart.credit.integration.BankEcosystemAdapter;
+import mz.co.bancosmart.credit.integration.BankReferenceGenerator;
 import mz.co.bancosmart.credit.integration.CreditIntegrationClient;
+import mz.co.bancosmart.credit.integration.FixationGatewayClient;
+import mz.co.bancosmart.credit.integration.FixationResponsePollingTask;
 import mz.co.bancosmart.credit.repository.AmlKycScreeningRepository;
 import mz.co.bancosmart.credit.repository.CreditApplicationRepository;
 import mz.co.bancosmart.credit.repository.CreditProductRepository;
+import mz.co.bancosmart.credit.repository.FixationPollHistoryRepository;
 import mz.co.bancosmart.credit.repository.RateParameterRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
@@ -36,6 +41,7 @@ import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -50,6 +56,10 @@ public class CreditOrchestratorController {
     private final CreditIntegrationClient integrationClient;
     private final BankEcosystemAdapter bankAdapter;
     private final AmlKycScreeningRepository amlRepo;
+    private final BankReferenceGenerator bankReferenceGenerator;
+    private final FixationGatewayClient fixationGatewayClient;
+    private final FixationResponsePollingTask fixationPollingTask;
+    private final FixationPollHistoryRepository fixationHistoryRepo;
 
     @Value("${bancosmart.security.enforce-rbac:false}")
     private boolean enforceRbac;
@@ -62,13 +72,21 @@ public class CreditOrchestratorController {
                                         CreditProductRepository productRepo,
                                         CreditIntegrationClient integrationClient,
                                         BankEcosystemAdapter bankAdapter,
-                                        AmlKycScreeningRepository amlRepo) {
+                                        AmlKycScreeningRepository amlRepo,
+                                        BankReferenceGenerator bankReferenceGenerator,
+                                        FixationGatewayClient fixationGatewayClient,
+                                        FixationResponsePollingTask fixationPollingTask,
+                                        FixationPollHistoryRepository fixationHistoryRepo) {
         this.creditRepo = creditRepo;
         this.rateRepo = rateRepo;
         this.productRepo = productRepo;
         this.integrationClient = integrationClient;
         this.bankAdapter = bankAdapter;
         this.amlRepo = amlRepo;
+        this.bankReferenceGenerator = bankReferenceGenerator;
+        this.fixationGatewayClient = fixationGatewayClient;
+        this.fixationPollingTask = fixationPollingTask;
+        this.fixationHistoryRepo = fixationHistoryRepo;
     }
 
     public record SimulationRequest(
@@ -431,6 +449,10 @@ public class CreditOrchestratorController {
         entity.setDestinationReference(req.destinationAccountOrPhone());
         entity.setAgentCode(req.agentCode());
         entity.setMrfReference(scvdOrderRef);
+        entity.setBankReference(bankReferenceGenerator.generate(req.nuit()));
+        entity.setFixationStartDate(bankReferenceGenerator.computeStartDateMmYyyy());
+        entity.setFixationEndDate(bankReferenceGenerator.computeEndDateMmYyyy(req.termMonths()));
+        entity.setFixationGatewayStatus("NOT_SENT");
         entity.setWebApprovalToken(UUID.randomUUID().toString());
         entity.setRequiresPhysicalGuarantee(requiresGuarantee);
         entity.setStatus(CreditApplicationStatus.PENDING_BANK_APPROVAL);
@@ -496,19 +518,52 @@ public class CreditOrchestratorController {
             return ResponseEntity.ok(ApiResponse.ok("Pedido rejeitado pelo Banco Smart.", saved));
         }
 
+        if (app.getBankReference() == null || app.getBankReference().isBlank()) {
+            app.setBankReference(bankReferenceGenerator.generate(app.getNuit()));
+        }
+        if (app.getFixationStartDate() == null || app.getFixationStartDate().isBlank()) {
+            app.setFixationStartDate(bankReferenceGenerator.computeStartDateMmYyyy());
+        }
+        if (app.getFixationEndDate() == null || app.getFixationEndDate().isBlank()) {
+            app.setFixationEndDate(bankReferenceGenerator.computeEndDateMmYyyy(app.getTermMonths()));
+        }
+
         String codeToForward = (req.creditCodeOverride() != null && !req.creditCodeOverride().isBlank())
                 ? req.creditCodeOverride().trim()
                 : app.getCreditCode();
 
         if (codeToForward != null && !codeToForward.isBlank()) {
-            var scadValidation = integrationClient.validateAndConsumeCreditCode(codeToForward);
-            if (scadValidation == null || !scadValidation.valid()) {
-                return ResponseEntity.status(400)
-                        .body(ApiResponse.error("Código de Crédito (Token) inválido, expirado ou já consumido."));
-            }
             app.setCreditCode(codeToForward);
-            app.setCreditCodeValidated(true);
-            app.setStatus(CreditApplicationStatus.FORWARDED_WITH_CREDIT_CODE);
+            if (fixationGatewayClient.isEnabled()) {
+                FixationGatewayClient.FixationSubmitResult gwResult = fixationGatewayClient.submitFixationRequest(app);
+                if (!gwResult.success()) {
+                    app.setFixationGatewayStatus("ERROR");
+                    app.setFixationStatusCode(gwResult.statusCode());
+                    app.setFixationGatewayMessage(gwResult.message());
+                    creditRepo.save(app);
+                    return ResponseEntity.status(502)
+                            .body(ApiResponse.error("Falha ao enviar pedido de fixação ao Gateway: " + gwResult.message()));
+                }
+                app.setCreditCodeValidated(true);
+                app.setGatewayBusinessCode(gwResult.businessCode());
+                app.setFixationStatusCode(gwResult.statusCode());
+                app.setFixationGatewayStatus("SUBMITTED");
+                app.setFixationGatewayMessage(gwResult.message());
+                app.setFixationSubmittedAt(Instant.now());
+                app.setStatus(CreditApplicationStatus.FORWARDED_WITH_CREDIT_CODE);
+            } else {
+                var scadValidation = integrationClient.validateAndConsumeCreditCode(codeToForward);
+                if (scadValidation == null || !scadValidation.valid()) {
+                    return ResponseEntity.status(400)
+                            .body(ApiResponse.error("Código de Crédito (Token) inválido, expirado ou já consumido."));
+                }
+                app.setCreditCodeValidated(true);
+                app.setFixationGatewayStatus("SUBMITTED");
+                app.setFixationStatusCode("01");
+                app.setFixationGatewayMessage("Encaminhado em modo local (FIXATION_GATEWAY_ENABLED=false).");
+                app.setFixationSubmittedAt(Instant.now());
+                app.setStatus(CreditApplicationStatus.FORWARDED_WITH_CREDIT_CODE);
+            }
         } else {
             app.setStatus(CreditApplicationStatus.APPROVED_BY_BANK);
         }
@@ -517,10 +572,104 @@ public class CreditOrchestratorController {
         integrationClient.publishAudit("CREDIT_APPROVED_AND_FORWARDED_BY_BANK", approver,
                 role != null ? role : RbacHelper.ROLE_BANK_OFFICER,
                 saved.getNuit(), saved.getApplicationId(),
-                "Pedido aprovado pelo Banco Smart e encaminhado com Código de Crédito: " + saved.getCreditCode());
+                "Pedido aprovado pelo Banco Smart e encaminhado (bankReference=" + saved.getBankReference()
+                        + ", businessCode=" + saved.getGatewayBusinessCode() + ").");
 
         return ResponseEntity.ok(ApiResponse.ok(
-                "Pedido aprovado pelo Banco Smart e encaminhado com Código de Crédito (Token).", saved));
+                "Pedido aprovado pelo Banco Smart e encaminhado para fixação (Ref.: " + saved.getBankReference() + ").", saved));
+    }
+
+    @Operation(summary = "Consultar Respostas de Fixação no Gateway (Execução Manual)",
+            description = "Dispara imediatamente a consulta a POST /gatewayapi/services/api/v1.0/response para todos os pedidos encaminhados que aguardam resposta de fixação.")
+    @PostMapping("/credits/fixation/sync-responses")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> syncFixationResponses(
+            @RequestHeader(value = RbacHelper.HEADER_ACTOR_ROLE, required = false) String role,
+            @RequestHeader(value = RbacHelper.HEADER_INTERNAL_KEY, required = false) String reqInternalKey) {
+        if (!RbacHelper.isAuthorized(enforceRbac, role, reqInternalKey, internalKey,
+                RbacHelper.ROLE_ADMIN, RbacHelper.ROLE_BANK_OFFICER)) {
+            return ResponseEntity.status(403).body(ApiResponse.error("Sem permissão para sincronizar respostas de fixação."));
+        }
+        Map<String, Object> summary = fixationPollingTask.syncPendingResponsesNow("MANUAL");
+        return ResponseEntity.ok(ApiResponse.ok("Sincronização de respostas de fixação concluída.", summary));
+    }
+
+    @Operation(summary = "Consultar Histórico de Verificações de Fixação por Pedido",
+            description = "Retorna todas as consultas automáticas (2 em 2 min) e manuais realizadas para um pedido de crédito.")
+    @GetMapping("/credits/{applicationId}/fixation-history")
+    public ResponseEntity<ApiResponse<List<FixationPollHistoryEntity>>> listFixationHistory(
+            @PathVariable String applicationId,
+            @RequestHeader(value = RbacHelper.HEADER_ACTOR_ROLE, required = false) String role,
+            @RequestHeader(value = RbacHelper.HEADER_INTERNAL_KEY, required = false) String reqInternalKey) {
+        if (!RbacHelper.isAuthorized(enforceRbac, role, reqInternalKey, internalKey,
+                RbacHelper.ROLE_ADMIN, RbacHelper.ROLE_BANK_OFFICER, RbacHelper.ROLE_SUPPORT_AGENT)) {
+            return ResponseEntity.status(403).body(ApiResponse.error("Sem permissão para consultar histórico de fixação."));
+        }
+        return ResponseEntity.ok(ApiResponse.ok("Histórico de verificações de fixação.",
+                fixationHistoryRepo.findByApplicationIdOrderByPolledAtDesc(applicationId)));
+    }
+
+    @Operation(summary = "Simular Confirmação de Fixação (Estado FIXED)",
+            description = "Coloca um pedido no estado FIXED (statusCode=02) e regista no histórico de verificações para simular o alerta e o desembolso individual ou em massa.")
+    @PostMapping("/credits/{applicationId}/fixation/simulate-fixed")
+    public ResponseEntity<ApiResponse<CreditApplicationEntity>> simulateFixationFixed(
+            @PathVariable String applicationId,
+            @RequestHeader(value = RbacHelper.HEADER_ACTOR_ID, required = false) String actorId,
+            @RequestHeader(value = RbacHelper.HEADER_ACTOR_ROLE, required = false) String role,
+            @RequestHeader(value = RbacHelper.HEADER_INTERNAL_KEY, required = false) String reqInternalKey) {
+
+        if (!RbacHelper.isAuthorized(enforceRbac, role, reqInternalKey, internalKey,
+                RbacHelper.ROLE_ADMIN, RbacHelper.ROLE_BANK_OFFICER)) {
+            return ResponseEntity.status(403).body(ApiResponse.error("Sem permissão para simular confirmação de fixação."));
+        }
+
+        return creditRepo.findByApplicationId(applicationId)
+                .map(app -> {
+                    if (app.getBankReference() == null || app.getBankReference().isBlank()) {
+                        app.setBankReference(bankReferenceGenerator.generate(app.getNuit()));
+                    }
+                    if (app.getFixationStartDate() == null || app.getFixationStartDate().isBlank()) {
+                        app.setFixationStartDate(bankReferenceGenerator.computeStartDateMmYyyy());
+                    }
+                    if (app.getFixationEndDate() == null || app.getFixationEndDate().isBlank()) {
+                        app.setFixationEndDate(bankReferenceGenerator.computeEndDateMmYyyy(app.getTermMonths()));
+                    }
+                    if (app.getGatewayBusinessCode() == null || app.getGatewayBusinessCode().isBlank()) {
+                        app.setGatewayBusinessCode(UUID.randomUUID().toString());
+                    }
+                    if (app.getFixationSubmittedAt() == null) {
+                        app.setFixationSubmittedAt(Instant.now());
+                    }
+                    app.setCreditCodeValidated(true);
+                    app.setStatus(CreditApplicationStatus.MRF_CONFIRMED);
+                    app.setFixationGatewayStatus("FIXED");
+                    app.setFixationStatusCode("02");
+                    app.setFixationGatewayMessage("Desconto fixado com sucesso na folha salarial (pronto para desembolso).");
+                    app.setFixationRespondedAt(Instant.now());
+                    CreditApplicationEntity saved = creditRepo.save(app);
+
+                    FixationPollHistoryEntity hist = new FixationPollHistoryEntity();
+                    hist.setApplicationId(saved.getApplicationId());
+                    hist.setBankReference(saved.getBankReference());
+                    hist.setGatewayBusinessCode(saved.getGatewayBusinessCode());
+                    hist.setStatusCode("02");
+                    hist.setGatewayStatus("FIXED");
+                    hist.setMessage("Desconto fixado com sucesso na folha salarial — pronto para desembolso.");
+                    hist.setTriggerSource("SCHEDULED");
+                    hist.setPolledAt(Instant.now());
+                    fixationHistoryRepo.save(hist);
+
+                    integrationClient.publishAudit(
+                            "FIXATION_CONFIRMED_BY_GATEWAY",
+                            actorId != null ? actorId : "admin",
+                            role != null ? role : RbacHelper.ROLE_ADMIN,
+                            saved.getNuit(),
+                            saved.getApplicationId(),
+                            "Fixação confirmada (statusCode=02, bankReference=" + saved.getBankReference() + ")."
+                    );
+                    return ResponseEntity.ok(ApiResponse.ok(
+                            "Pedido marcado como Fixado com Sucesso (pronto para desembolso).", saved));
+                })
+                .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
     @Operation(summary = "Confirmar Garantia Física / Livrança", description = "Marca conferência documental no Backoffice para montantes acima do limiar configurado (Requer ROLE_ADMIN).")

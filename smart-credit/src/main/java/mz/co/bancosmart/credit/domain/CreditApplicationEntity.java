@@ -70,6 +70,33 @@ public class CreditApplicationEntity {
     @Column(name = "bank_decision_notes", length = 500)
     private String bankDecisionNotes;
 
+    @Column(name = "bank_reference", length = 40)
+    private String bankReference;
+
+    @Column(name = "gateway_business_code", length = 80)
+    private String gatewayBusinessCode;
+
+    @Column(name = "fixation_gateway_status", nullable = false, length = 40)
+    private String fixationGatewayStatus = "NOT_SENT";
+
+    @Column(name = "fixation_status_code", length = 16)
+    private String fixationStatusCode;
+
+    @Column(name = "fixation_gateway_message", length = 500)
+    private String fixationGatewayMessage;
+
+    @Column(name = "fixation_start_date", length = 10)
+    private String fixationStartDate;
+
+    @Column(name = "fixation_end_date", length = 10)
+    private String fixationEndDate;
+
+    @Column(name = "fixation_submitted_at")
+    private Instant fixationSubmittedAt;
+
+    @Column(name = "fixation_responded_at")
+    private Instant fixationRespondedAt;
+
     @Column(name = "requires_physical_guarantee", nullable = false)
     private boolean requiresPhysicalGuarantee;
 
@@ -122,6 +149,24 @@ public class CreditApplicationEntity {
     public void setBankApprovedAt(Instant bankApprovedAt) { this.bankApprovedAt = bankApprovedAt; }
     public String getBankDecisionNotes() { return bankDecisionNotes; }
     public void setBankDecisionNotes(String bankDecisionNotes) { this.bankDecisionNotes = bankDecisionNotes; }
+    public String getBankReference() { return bankReference; }
+    public void setBankReference(String bankReference) { this.bankReference = bankReference; }
+    public String getGatewayBusinessCode() { return gatewayBusinessCode; }
+    public void setGatewayBusinessCode(String gatewayBusinessCode) { this.gatewayBusinessCode = gatewayBusinessCode; }
+    public String getFixationGatewayStatus() { return fixationGatewayStatus; }
+    public void setFixationGatewayStatus(String fixationGatewayStatus) { this.fixationGatewayStatus = fixationGatewayStatus; }
+    public String getFixationStatusCode() { return fixationStatusCode; }
+    public void setFixationStatusCode(String fixationStatusCode) { this.fixationStatusCode = fixationStatusCode; }
+    public String getFixationGatewayMessage() { return fixationGatewayMessage; }
+    public void setFixationGatewayMessage(String fixationGatewayMessage) { this.fixationGatewayMessage = fixationGatewayMessage; }
+    public String getFixationStartDate() { return fixationStartDate; }
+    public void setFixationStartDate(String fixationStartDate) { this.fixationStartDate = fixationStartDate; }
+    public String getFixationEndDate() { return fixationEndDate; }
+    public void setFixationEndDate(String fixationEndDate) { this.fixationEndDate = fixationEndDate; }
+    public Instant getFixationSubmittedAt() { return fixationSubmittedAt; }
+    public void setFixationSubmittedAt(Instant fixationSubmittedAt) { this.fixationSubmittedAt = fixationSubmittedAt; }
+    public Instant getFixationRespondedAt() { return fixationRespondedAt; }
+    public void setFixationRespondedAt(Instant fixationRespondedAt) { this.fixationRespondedAt = fixationRespondedAt; }
     public boolean isRequiresPhysicalGuarantee() { return requiresPhysicalGuarantee; }
     public void setRequiresPhysicalGuarantee(boolean requiresPhysicalGuarantee) { this.requiresPhysicalGuarantee = requiresPhysicalGuarantee; }
     public boolean isPhysicalGuaranteeConfirmed() { return physicalGuaranteeConfirmed; }

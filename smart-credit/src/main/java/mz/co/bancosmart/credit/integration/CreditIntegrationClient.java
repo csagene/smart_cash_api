@@ -11,6 +11,7 @@ import mz.co.bancosmart.common.dto.ScvdFixationOrderDto;
 import mz.co.bancosmart.common.dto.ScvdFixationSubmitRequest;
 import mz.co.bancosmart.common.messaging.RabbitConstants;
 import mz.co.bancosmart.common.security.RbacHelper;
+import mz.co.bancosmart.credit.domain.CreditApplicationEntity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -26,6 +27,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 
 @Component
@@ -35,6 +38,7 @@ public class CreditIntegrationClient {
 
     private final RestClient identityRestClient;
     private final RestClient approvalRestClient;
+    private final RestClient paymentsRestClient;
     private final RabbitTemplate rabbitTemplate;
 
     @Value("${bancosmart.integration.remote-calls-enabled:false}")
@@ -50,9 +54,11 @@ public class CreditIntegrationClient {
             RestClient.Builder builder,
             @Value("${bancosmart.services.identity-url:http://localhost:8081}") String identityUrl,
             @Value("${bancosmart.services.approval-url:http://localhost:8084}") String approvalUrl,
+            @Value("${bancosmart.services.payments-url:http://localhost:8083}") String paymentsUrl,
             @Autowired(required = false) RabbitTemplate rabbitTemplate) {
         this.identityRestClient = builder.baseUrl(identityUrl).build();
         this.approvalRestClient = builder.baseUrl(approvalUrl).build();
+        this.paymentsRestClient = builder.baseUrl(paymentsUrl).build();
         this.rabbitTemplate = rabbitTemplate;
     }
 
@@ -126,6 +132,48 @@ public class CreditIntegrationClient {
 
     public void registerApprovalFallback(CreateApprovalSessionRequest request, Throwable ex) {
         log.warn("Fallback activado ao registar sessão web para {}: {}", request.applicationId(), ex.getMessage());
+    }
+
+    /**
+     * Acciona automaticamente o desembolso no smart-payments assim que a fixação é confirmada (statusCode=02).
+     */
+    public boolean triggerAutomaticDisbursement(CreditApplicationEntity app) {
+        if (!remoteCallsEnabled) {
+            log.info("[AUTO-DISBURSEMENT] Modo local (remote-calls-enabled=false) — desembolso automático simulado para {}.",
+                    app.getApplicationId());
+            return true;
+        }
+        try {
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("applicationId", app.getApplicationId());
+            body.put("faeNuit", app.getNuit());
+            body.put("destinationHolderNuit", app.getNuit());
+            body.put("amountMzn", app.getRequestedAmountMzn());
+            body.put("channel", app.getDisbursementChannel().name());
+            body.put("destinationReference", app.getDestinationReference());
+
+            log.info("[AUTO-DISBURSEMENT] >>> POST /api/v1/disbursements | applicationId={} | canal={} | destino={} | valor={} MT",
+                    app.getApplicationId(), app.getDisbursementChannel(), app.getDestinationReference(), app.getRequestedAmountMzn());
+
+            paymentsRestClient.post()
+                    .uri("/api/v1/disbursements")
+                    .header("Idempotency-Key", "AUTO-FIX-" + app.getApplicationId())
+                    .header(RbacHelper.HEADER_INTERNAL_KEY, internalKey)
+                    .header(RbacHelper.HEADER_ACTOR_ROLE, RbacHelper.ROLE_INTERNAL)
+                    .header(RbacHelper.HEADER_ACTOR_ID, "fixation-polling-task")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(body)
+                    .retrieve()
+                    .toBodilessEntity();
+
+            log.info("[AUTO-DISBURSEMENT] <<< Desembolso automático concluído com sucesso para {} ({} -> {}).",
+                    app.getApplicationId(), app.getDisbursementChannel(), app.getDestinationReference());
+            return true;
+        } catch (Exception ex) {
+            log.error("[AUTO-DISBURSEMENT] Falha ao accionar desembolso automático para {}: {}",
+                    app.getApplicationId(), ex.getMessage());
+            return false;
+        }
     }
 
     public void publishAudit(String action, String actorId, String actorRole,

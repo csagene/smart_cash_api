@@ -12,4 +12,5 @@ public interface CreditApplicationRepository extends JpaRepository<CreditApplica
     Optional<CreditApplicationEntity> findByIdempotencyKey(String idempotencyKey);
     List<CreditApplicationEntity> findByStatusOrderByCreatedAtDesc(CreditApplicationStatus status);
     List<CreditApplicationEntity> findAllByOrderByCreatedAtDesc();
+    List<CreditApplicationEntity> findByFixationGatewayStatusAndGatewayBusinessCodeIsNotNull(String fixationGatewayStatus);
 }
