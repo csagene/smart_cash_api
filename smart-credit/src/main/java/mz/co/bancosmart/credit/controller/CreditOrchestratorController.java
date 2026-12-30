@@ -1,5 +1,6 @@
 package mz.co.bancosmart.credit.controller;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -15,10 +16,12 @@ import mz.co.bancosmart.common.dto.FaeDecisionCallbackRequest;
 import mz.co.bancosmart.common.dto.ScvdFixationSubmitRequest;
 import mz.co.bancosmart.common.enums.CreditApplicationStatus;
 import mz.co.bancosmart.common.enums.DisbursementChannel;
+import mz.co.bancosmart.common.enums.DocumentType;
 import mz.co.bancosmart.common.security.RbacHelper;
 import mz.co.bancosmart.credit.domain.AmlKycScreeningEntity;
 import mz.co.bancosmart.credit.domain.CreditApplicationEntity;
 import mz.co.bancosmart.credit.domain.CreditProductEntity;
+import mz.co.bancosmart.credit.domain.DocumentSubmissionEntity;
 import mz.co.bancosmart.credit.domain.FixationPollHistoryEntity;
 import mz.co.bancosmart.credit.domain.RateParameterEntity;
 import mz.co.bancosmart.credit.integration.BankEcosystemAdapter;
@@ -29,18 +32,25 @@ import mz.co.bancosmart.credit.integration.FixationResponsePollingTask;
 import mz.co.bancosmart.credit.repository.AmlKycScreeningRepository;
 import mz.co.bancosmart.credit.repository.CreditApplicationRepository;
 import mz.co.bancosmart.credit.repository.CreditProductRepository;
+import mz.co.bancosmart.credit.repository.DocumentSubmissionRepository;
 import mz.co.bancosmart.credit.repository.FixationPollHistoryRepository;
 import mz.co.bancosmart.credit.repository.RateParameterRepository;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.math.RoundingMode;
+import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -60,6 +70,8 @@ public class CreditOrchestratorController {
     private final FixationGatewayClient fixationGatewayClient;
     private final FixationResponsePollingTask fixationPollingTask;
     private final FixationPollHistoryRepository fixationHistoryRepo;
+    private final DocumentSubmissionRepository docRepo;
+    private final ObjectMapper objectMapper;
 
     @Value("${bancosmart.security.enforce-rbac:false}")
     private boolean enforceRbac;
@@ -76,7 +88,9 @@ public class CreditOrchestratorController {
                                         BankReferenceGenerator bankReferenceGenerator,
                                         FixationGatewayClient fixationGatewayClient,
                                         FixationResponsePollingTask fixationPollingTask,
-                                        FixationPollHistoryRepository fixationHistoryRepo) {
+                                        FixationPollHistoryRepository fixationHistoryRepo,
+                                        DocumentSubmissionRepository docRepo,
+                                        ObjectMapper objectMapper) {
         this.creditRepo = creditRepo;
         this.rateRepo = rateRepo;
         this.productRepo = productRepo;
@@ -87,6 +101,8 @@ public class CreditOrchestratorController {
         this.fixationGatewayClient = fixationGatewayClient;
         this.fixationPollingTask = fixationPollingTask;
         this.fixationHistoryRepo = fixationHistoryRepo;
+        this.docRepo = docRepo;
+        this.objectMapper = objectMapper;
     }
 
     public record SimulationRequest(
@@ -372,15 +388,77 @@ public class CreditOrchestratorController {
         ));
     }
 
-    @Operation(summary = "Submeter Pedido de Crédito com Código de Crédito (Fica Pendente para o Banco)",
+    @Operation(summary = "Submeter Pedido de Crédito com Código de Crédito (JSON)",
             description = "Executa triagem AML/KYC obrigatória, associa o Código de Crédito (Token SCAD) enviado pelo FAE e grava o pedido no estado PENDING_BANK_APPROVAL para aprovação no Portal Web do Banco Smart.")
-    @PostMapping("/credits")
+    @PostMapping(value = "/credits", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ApiResponse<CreditApplicationEntity>> submitFixation(
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @RequestHeader(value = RbacHelper.HEADER_ACTOR_ID, required = false) String actorId,
             @RequestHeader(value = RbacHelper.HEADER_ACTOR_ROLE, required = false) String role,
             @RequestHeader(value = RbacHelper.HEADER_INTERNAL_KEY, required = false) String reqInternalKey,
             @Valid @RequestBody SubmitCreditRequest req) {
+        return processCreditSubmission(idempotencyKey, actorId, role, reqInternalKey, req, null, null);
+    }
+
+    @Operation(summary = "Submeter Pedido de Crédito com Anexos num Único Pedido (Multipart Form-Data)",
+            description = "Permite ao Mobile enviar os dados do pedido (via campo JSON 'payload' ou campos individuais) juntamente com os documentos anexados (Foto PNG/JPG, PDF, DOCX) numa única chamada HTTP.")
+    @PostMapping(value = "/credits", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ApiResponse<CreditApplicationEntity>> submitFixationWithAttachments(
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @RequestHeader(value = RbacHelper.HEADER_ACTOR_ID, required = false) String actorId,
+            @RequestHeader(value = RbacHelper.HEADER_ACTOR_ROLE, required = false) String role,
+            @RequestHeader(value = RbacHelper.HEADER_INTERNAL_KEY, required = false) String reqInternalKey,
+            @RequestParam(value = "payload", required = false) String payloadJson,
+            @RequestParam(value = "nuit", required = false) String nuit,
+            @RequestParam(value = "requestedAmountMzn", required = false) BigDecimal requestedAmountMzn,
+            @RequestParam(value = "termMonths", required = false) Integer termMonths,
+            @RequestParam(value = "disbursementChannel", required = false) DisbursementChannel disbursementChannel,
+            @RequestParam(value = "destinationAccountOrPhone", required = false) String destinationAccountOrPhone,
+            @RequestParam(value = "operationType", required = false) String operationType,
+            @RequestParam(value = "agentCode", required = false) String agentCode,
+            @RequestParam(value = "productCode", required = false) String productCode,
+            @RequestParam(value = "creditCode", required = false) String creditCode,
+            @RequestParam(value = "documentTypes", required = false) List<String> documentTypes,
+            @RequestPart(value = "files", required = false) List<MultipartFile> files) {
+
+        SubmitCreditRequest req;
+        try {
+            if (payloadJson != null && !payloadJson.isBlank()) {
+                req = objectMapper.readValue(payloadJson, SubmitCreditRequest.class);
+            } else {
+                if (nuit == null || nuit.isBlank() || requestedAmountMzn == null || termMonths == null
+                        || termMonths < 1 || disbursementChannel == null
+                        || destinationAccountOrPhone == null || destinationAccountOrPhone.isBlank()) {
+                    return ResponseEntity.badRequest().body(ApiResponse.error(
+                            "Campos obrigatórios em falta: informe 'payload' (JSON) ou nuit, requestedAmountMzn, termMonths, disbursementChannel e destinationAccountOrPhone."));
+                }
+                req = new SubmitCreditRequest(
+                        nuit.trim(),
+                        requestedAmountMzn,
+                        termMonths,
+                        disbursementChannel,
+                        destinationAccountOrPhone.trim(),
+                        operationType,
+                        agentCode,
+                        productCode,
+                        creditCode
+                );
+            }
+        } catch (Exception ex) {
+            return ResponseEntity.badRequest().body(ApiResponse.error("Payload inválido: " + ex.getMessage()));
+        }
+
+        return processCreditSubmission(idempotencyKey, actorId, role, reqInternalKey, req, files, documentTypes);
+    }
+
+    private ResponseEntity<ApiResponse<CreditApplicationEntity>> processCreditSubmission(
+            String idempotencyKey,
+            String actorId,
+            String role,
+            String reqInternalKey,
+            SubmitCreditRequest req,
+            List<MultipartFile> files,
+            List<String> documentTypes) {
 
         if (!RbacHelper.isAuthorized(enforceRbac, role, reqInternalKey, internalKey,
                 RbacHelper.ROLE_FAE, RbacHelper.ROLE_SUPPORT_AGENT, RbacHelper.ROLE_ADMIN)) {
@@ -470,17 +548,105 @@ public class CreditOrchestratorController {
                 saved.getDestinationReference()
         ));
 
+        int attachedCount = 0;
+        if (files != null && !files.isEmpty()) {
+            for (int i = 0; i < files.size(); i++) {
+                MultipartFile file = files.get(i);
+                if (file == null || file.isEmpty()) {
+                    continue;
+                }
+                try {
+                    byte[] bytes = file.getBytes();
+                    String sha256 = sha256Hex(bytes);
+                    String filename = file.getOriginalFilename() != null && !file.getOriginalFilename().isBlank()
+                            ? file.getOriginalFilename()
+                            : "documento_" + (i + 1) + ".pdf";
+                    DocumentType docType = resolveDocumentType(
+                            (documentTypes != null && i < documentTypes.size()) ? documentTypes.get(i) : null,
+                            filename
+                    );
+                    String contentType = resolveContentType(file.getContentType(), filename);
+                    BankEcosystemAdapter.GedUploadResult gedResult = bankAdapter.uploadToGed(
+                            saved.getApplicationId(), saved.getNuit(), docType, filename, contentType, bytes, sha256);
+
+                    DocumentSubmissionEntity doc = new DocumentSubmissionEntity();
+                    doc.setApplicationId(saved.getApplicationId());
+                    doc.setNuit(saved.getNuit());
+                    doc.setDocumentType(docType);
+                    doc.setOriginalFilename(filename);
+                    doc.setContentType(contentType);
+                    doc.setFileSizeBytes(bytes.length);
+                    doc.setSha256Checksum(sha256);
+                    doc.setGedDocumentId(gedResult.gedDocumentId());
+                    doc.setGedStatus(gedResult.status());
+                    doc.setUploadedBy(actorId != null ? actorId : saved.getNuit());
+                    doc.setFileContent(bytes);
+                    docRepo.save(doc);
+                    attachedCount++;
+                } catch (IOException ex) {
+                    return ResponseEntity.status(400).body(ApiResponse.error(
+                            "Falha ao processar anexo '" + file.getOriginalFilename() + "': " + ex.getMessage()));
+                }
+            }
+        }
+
         integrationClient.publishAudit(
                 "CREDIT_SUBMITTED_PENDING_BANK",
                 actorId != null ? actorId : (req.agentCode() != null ? req.agentCode() : req.nuit()),
                 role != null ? role : (req.agentCode() != null ? RbacHelper.ROLE_SUPPORT_AGENT : RbacHelper.ROLE_FAE),
                 saved.getNuit(),
                 saved.getApplicationId(),
-                "Pedido submetido com código de crédito (" + saved.getCreditCode() + ") e colocado em PENDING_BANK_APPROVAL."
+                "Pedido submetido com código de crédito (" + saved.getCreditCode() + ") e " + attachedCount
+                        + " anexo(s), colocado em PENDING_BANK_APPROVAL."
         );
 
-        return ResponseEntity.ok(ApiResponse.ok(
-                "Pedido submetido com sucesso e aguarda aprovação do Banco Smart no Portal Web.", saved));
+        String successMsg = attachedCount > 0
+                ? "Pedido submetido com sucesso (" + attachedCount + " anexo(s)) e aguarda aprovação do Banco Smart."
+                : "Pedido submetido com sucesso e aguarda aprovação do Banco Smart no Portal Web.";
+        return ResponseEntity.ok(ApiResponse.ok(successMsg, saved));
+    }
+
+    private DocumentType resolveDocumentType(String rawType, String filename) {
+        if (rawType != null && !rawType.isBlank()) {
+            try {
+                return DocumentType.valueOf(rawType.trim().toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException ignored) {
+                // fallback para detecção pelo nome do ficheiro
+            }
+        }
+        String lower = filename != null ? filename.toLowerCase(Locale.ROOT) : "";
+        if (lower.contains("nuit")) return DocumentType.NUIT;
+        if (lower.contains("bi") || lower.contains("identidade")) return DocumentType.BI;
+        if (lower.contains("salario") || lower.contains("declaracao") || lower.contains("rendimento")) {
+            return DocumentType.INCOME_DECLARATION;
+        }
+        if (lower.contains("extrato") || lower.contains("extracto") || lower.contains("nib")) {
+            return DocumentType.BANK_STATEMENT;
+        }
+        return DocumentType.OTHER;
+    }
+
+    private String resolveContentType(String rawContentType, String filename) {
+        if (rawContentType != null && !rawContentType.isBlank()
+                && !MediaType.APPLICATION_OCTET_STREAM_VALUE.equalsIgnoreCase(rawContentType)) {
+            return rawContentType;
+        }
+        String lower = filename != null ? filename.toLowerCase(Locale.ROOT) : "";
+        if (lower.endsWith(".pdf")) return MediaType.APPLICATION_PDF_VALUE;
+        if (lower.endsWith(".png")) return MediaType.IMAGE_PNG_VALUE;
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return MediaType.IMAGE_JPEG_VALUE;
+        if (lower.endsWith(".webp")) return "image/webp";
+        if (lower.endsWith(".docx")) return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        if (lower.endsWith(".doc")) return "application/msword";
+        return MediaType.APPLICATION_OCTET_STREAM_VALUE;
+    }
+
+    private String sha256Hex(byte[] data) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
+        } catch (Exception e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
     }
 
     @Operation(summary = "Aprovar ou Rejeitar Pedido no Portal Web do Banco Smart (Encaminha com Código de Crédito)",
